@@ -92,6 +92,7 @@ res1() {
         rm -rf shell
     fi
     rm -f shell.zip
+    find /usr/bin/kyt/shell /usr/bin/kyt/modules -type f -exec sed -i 's/\r$//' {} + 2>/dev/null
     chmod +x -R /usr/bin/kyt/shell/
     chmod +x -R /usr/bin/kyt/modules/
     
@@ -121,9 +122,14 @@ res1() {
     # Bersihkan folder sementara
     rm -rf /tmp/bot_update_temp
 
+    # --- 3B. UPDATE XRAY-DELUSER SAFE HELPER ---
+    wget -q -O /usr/local/bin/xray-deluser "https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/main/bot/xray-deluser"
+    chmod +x /usr/local/bin/xray-deluser
+
     # --- 4. RESTART SERVICE ---
     systemctl enable kyt
     systemctl restart kyt
+    find /usr/bin/kyt/shell /usr/bin/kyt/modules -type f -exec sed -i 's/\r$//' {} + 2>/dev/null
     chmod +x -R /usr/bin/kyt/shell/
     chmod +x -R /usr/bin/kyt/modules/
 }

@@ -24,15 +24,20 @@ systemctl restart atd
 apt-get remove speedtest-cli -y > /dev/null 2>&1
 
 cd /usr/bin
-wget https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/bot/bot.zip
-unzip bot.zip
-mv bot/* /usr/bin
-chmod +x /usr/bin/*
+wget -q https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/bot/bot.zip
+unzip -o bot.zip > /dev/null 2>&1
+if [ -d bot ]; then
+    chmod +x bot/*
+    cp -rf bot/* /usr/bin/
+    rm -rf bot
+fi
 rm -rf bot.zip
+wget -q -O /usr/local/bin/xray-deluser https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/bot/xray-deluser
+chmod +x /usr/local/bin/xray-deluser
 clear
 
 wget https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/bot/kyt.zip
-unzip kyt.zip
+unzip -o kyt.zip > /dev/null 2>&1
 
 # --- UPDATE PENTING DISINI ---
 # Install modules bawaan
@@ -47,8 +52,8 @@ echo ""
 echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e " \e[1;97;101m           ADD BOT PANEL           \e[0m"
 echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e "${grenbo}Tutorial Creat Bot and ID Telegram${NC}"
-echo -e "${grenbo}[*] Creat Bot and Token Bot : @BotFather${NC}"
+echo -e "${grenbo}Tutorial Create Bot & ID Telegram${NC}"
+echo -e "${grenbo}[*] Create Bot & Token Bot : @BotFather${NC}"
 echo -e "${grenbo}[*] Info Id Telegram : @MissRose_bot , perintah /info${NC}"
 echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 read -e -p "[*] Input your Bot Token : " bottoken
@@ -92,4 +97,4 @@ echo "Setting done"
 sleep 2
 clear
 
-echo " Installations complete, type /menu on your bot"
+echo " Installation complete! Type /start or /menu on your bot."
