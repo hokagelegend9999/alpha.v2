@@ -1,170 +1,283 @@
 #!/bin/bash
-# =========================================
-# Quick Setup | SlowDNS Manager (Updated v2)
-# Integrasi Arsitektur Baru (Direct UDP 53 + NOTRACK)
-# =========================================
+# =====================================================================
+#  HOKAGE LEGEND - SLOWDNS INSTALLER (TENCENT DUAL-MODE + RAM GUARD)
+#  - RAM <  1 GB (< 900 MB)      : Skip SlowDNS installation
+#  - RAM ~  1 GB (900-1749 MB)   : Install lightweight dnstt-server only
+#  - RAM >= 2 GB (>= 1750 MB)    : Install Dual-Mode dnstt + HTTP Custom
+#                                  (slowdns Khusus HC + dnstt + demux + bridge)
+# =====================================================================
 
-BGreen='\e[1;32m'
-BYellow='\e[1;33m'
-BRed='\e[1;31m'
+Green="\e[92;1m"
+RED="\033[31m"
+YELLOW="\033[33m"
+CYAN="\033[36m"
 NC='\e[0m'
 
-WORK_DIR="/etc/slowdns"
-REPO="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/slowdns"
-REPO_BACKUP="https://raw.githubusercontent.com/hokagelegend9999/slowdns/main"
-
-# Deteksi otomatis port target (jika Dropbear 2269 aktif pakai 2269, jika tidak gunakan SSH 22)
-if ss -tlpn | grep -q ':2269 '; then
-    TARGET_PORT="127.0.0.1:2269"
-else
-    TARGET_PORT="127.0.0.1:22"
+if [ "${EUID}" -ne 0 ]; then
+    echo -e "${RED}Error: Installer ini harus dijalankan sebagai root!${NC}"
+    exit 1
 fi
 
-# 1. Bersihkan Service & Aturan NAT SlowDNS Lama
-systemctl stop server-sldns client-sldns slowdns 2>/dev/null
-systemctl disable server-sldns client-sldns 2>/dev/null
-rm -f /etc/systemd/system/server-sldns.service /etc/systemd/system/client-sldns.service
-iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null
-iptables -D INPUT -p udp --dport 5300 -j ACCEPT 2>/dev/null
-iptables -I INPUT -p udp --dport 53 -j ACCEPT
-netfilter-persistent save >/dev/null 2>&1
+REPO_RAW="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/slowdns"
+RAM_MB=$(awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
 
-# 2. Logika Sinkronisasi Variabel Bot
+echo -e "${CYAN}======================================================${NC}"
+echo -e "${Green}   SLOWDNS INSTALLER (SMART RAM DETECTION: ${RAM_MB} MB) ${NC}"
+echo -e "${CYAN}======================================================${NC}"
+
+# --- RULE 1: DI BAWAH RAM 1 GB -> JANGAN DI-INSTALL ---
+if [ "$RAM_MB" -lt 900 ]; then
+    echo -e "${YELLOW}[!] RAM Terdeteksi: ${RAM_MB} MB (Di bawah 1 GB).${NC}"
+    echo -e "${YELLOW}[!] Sesuai kebijakan sistem, SlowDNS & HTTP Custom TIDAK diinstall agar VPS tidak kehabisan memori.${NC}"
+    systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
+    systemctl disable slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
+    exit 0
+fi
+
+# --- DETEKSI DOMAIN, NS DOMAIN, & IP ---
+PUBLIC_IP=$(curl -sS --max-time 5 ipv4.icanhazip.com 2>/dev/null || curl -sS --max-time 5 icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')
+LOCAL_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')
+[[ -z "$LOCAL_IP" ]] && LOCAL_IP=$(hostname -I | awk '{print $1}')
+PRIMARY_IFACE=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')
+
+domain=$(cat /etc/xray/domain 2>/dev/null || true)
+if [[ -z "$domain" && -n "$AUTO_DOMAIN" ]]; then
+    domain="$AUTO_DOMAIN"
+fi
+if [[ -z "$domain" && -t 0 ]]; then
+    read -rp "Masukkan Domain Utama VPS (contoh: sg.domain.com): " domain
+fi
+[[ -z "$domain" ]] && domain="$PUBLIC_IP"
+
 if [[ -n "$AUTO_NS" ]]; then
     NS_DOMAIN=$(echo "$AUTO_NS" | tr -d '[:space:]')
-    echo -e "${BGreen} [BOT MODE] NS Domain Diterima: $NS_DOMAIN ${NC}"
+elif [[ -s /etc/xray/dns ]]; then
+    NS_DOMAIN=$(cat /etc/xray/dns | tr -d '[:space:]')
+elif [[ -s /root/nsdomain ]]; then
+    NS_DOMAIN=$(cat /root/nsdomain | tr -d '[:space:]')
+elif [[ -t 0 ]]; then
+    read -rp "Masukkan NS Domain SlowDNS [dns.${domain}]: " manual_ns
+    NS_DOMAIN="${manual_ns:-dns.${domain}}"
 else
-    echo -e "${BYellow} [!] Warning: Variabel Bot tidak terdeteksi.${NC}"
-    read -rp " Masukkan Subdomain NS: " manual_ns
-    NS_DOMAIN=${manual_ns:-"dns-id.hokagelegend.net"}
+    NS_DOMAIN="dns.${domain}"
 fi
 
+mkdir -p /etc/xray /etc/slowdns /etc/dnstt
 echo "$NS_DOMAIN" > /root/nsdomain
+echo "$NS_DOMAIN" > /etc/xray/dns
 
-# 3. Bebaskan Port 53
-if systemctl is-active --quiet systemd-resolved; then
-    systemctl stop systemd-resolved
-    systemctl disable systemd-resolved
+# --- BERSIHKAN KONFIGURASI LAMA & PORT 5300 REDIRECT ---
+systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
+systemctl disable server-sldns client-sldns 2>/dev/null || true
+rm -f /etc/systemd/system/server-sldns.service /etc/systemd/system/client-sldns.service
+iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+iptables -D INPUT -p udp --dport 5300 -j ACCEPT 2>/dev/null || true
+if [ -f /etc/rc.local ]; then
+    sed -i '/--dport 5300/d;/--to-ports 5300/d' /etc/rc.local 2>/dev/null || true
 fi
 
-chattr -i /etc/resolv.conf 2>/dev/null
-rm -f /etc/resolv.conf
-echo "nameserver 8.8.8.8" > /etc/resolv.conf
-echo "nameserver 1.1.1.1" >> /etc/resolv.conf
-chattr +i /etc/resolv.conf
+# Pastikan port 53 UDP terbuka
+iptables -C INPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
 
-# 4. Siapkan Folder & Ambil Berkas
-mkdir -p "$WORK_DIR"
-chown root:root "$WORK_DIR"
-chmod 0755 "$WORK_DIR"
-
-# Prioritaskan salin berkas lokal jika ada
-if [[ -f "/root/slowdns/install.sh" && -f "/root/slowdns/slowdns" ]]; then
-    cp -f /root/slowdns/install.sh "$WORK_DIR/install.sh"
-    cp -f /root/slowdns/slowdns "$WORK_DIR/slowdns"
+# Target SSH / Dropbear untuk dnstt-server
+if ss -tlpn 2>/dev/null | grep -q ':143 '; then
+    DNSTT_UPSTREAM="127.0.0.1:143"
+elif ss -tlpn 2>/dev/null | grep -q ':2269 '; then
+    DNSTT_UPSTREAM="127.0.0.1:2269"
+else
+    DNSTT_UPSTREAM="127.0.0.1:22"
 fi
 
-# Fallback unduh jika belum ada di WORK_DIR
-if [[ ! -s "$WORK_DIR/install.sh" ]] || grep -q "404: Not Found" "$WORK_DIR/install.sh" 2>/dev/null; then
-    wget -q -O "$WORK_DIR/install.sh" "${REPO}/install.sh" 2>/dev/null || true
-    if [[ ! -s "$WORK_DIR/install.sh" ]] || grep -q "404: Not Found" "$WORK_DIR/install.sh" 2>/dev/null; then
-        if [[ -f "/root/slowdns.tar.gz" ]]; then
-            tar -xzf /root/slowdns.tar.gz -C "$WORK_DIR" install.sh 2>/dev/null || true
-        elif [[ -f "/root/backup_slowdns_etc.tar.gz" ]]; then
-            tar -xzf /root/backup_slowdns_etc.tar.gz -C /tmp 2>/dev/null && cp /tmp/etc/slowdns/install.sh "$WORK_DIR/"
-        fi
+# Download dnstt-server
+echo "[*] Mengunduh dnstt-server..."
+wget -q -O /usr/local/bin/dnstt-server "${REPO_RAW}/dnstt-server"
+chmod +x /usr/local/bin/dnstt-server
+
+if [[ ! -s /etc/dnstt/server.key || ! -s /etc/dnstt/server.pub ]]; then
+    /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/dnstt/server.key -pubkey-file /etc/dnstt/server.pub
+    chmod 600 /etc/dnstt/server.key
+    chmod 644 /etc/dnstt/server.pub
+fi
+
+# --- RULE 2: RAM 1 GB (900 - 1749 MB) -> INSTALL DNSTT SAJA TANPA HTTP CUSTOM DUAL-MODE ---
+if [ "$RAM_MB" -lt 1750 ]; then
+    echo -e "${YELLOW}[*] RAM ${RAM_MB} MB (1 GB Class): Menginstall SlowDNS Standar (dnstt UDP 53). HTTP Custom Dual-Mode dilewati.${NC}"
+    systemctl disable slowdns dnstt-xl-bridge slowdns-demux 2>/dev/null || true
+    rm -f /etc/systemd/system/dnstt-xl-bridge.service /etc/systemd/system/slowdns-demux.service
+
+    # Bebaskan port 53 jika hanya pakai dnstt-server langsung di :53
+    if systemctl is-active --quiet systemd-resolved; then
+        systemctl stop systemd-resolved 2>/dev/null || true
+        systemctl disable systemd-resolved 2>/dev/null || true
+        chattr -i /etc/resolv.conf 2>/dev/null || true
+        printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > /etc/resolv.conf
     fi
+
+    cat > /etc/systemd/system/dnstt.service <<UNIT
+[Unit]
+Description=dnstt SlowDNS Server (Standard 1GB Mode)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/dnstt-server -udp 0.0.0.0:53 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} ${DNSTT_UPSTREAM}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    cp -f /etc/dnstt/server.pub /etc/slowdns/server.pub
+    cp -f /etc/dnstt/server.pub /root/server.pub
+    systemctl daemon-reload
+    systemctl enable dnstt
+    systemctl restart dnstt
+
+    PUB_KEY=$(cat /etc/slowdns/server.pub)
+    echo -e "${Green}[OK] SlowDNS Standar (dnstt) berhasil diinstall!${NC}"
+    echo -e " NS Domain  : ${Green}${NS_DOMAIN}${NC}"
+    echo -e " Public Key : ${Green}${PUB_KEY}${NC}"
+    echo -e " Mode       : ${YELLOW}Standard dnstt (:53 -> ${DNSTT_UPSTREAM})${NC}"
+    exit 0
 fi
 
-if [[ ! -s "$WORK_DIR/slowdns" ]] || grep -q "404: Not Found" "$WORK_DIR/slowdns" 2>/dev/null; then
-    wget -q -O "$WORK_DIR/slowdns" "${REPO}/slowdns" 2>/dev/null || true
-    if [[ ! -s "$WORK_DIR/slowdns" ]] || grep -q "404: Not Found" "$WORK_DIR/slowdns" 2>/dev/null; then
-        wget -q -O "$WORK_DIR/slowdns" "${REPO_BACKUP}/slowdns" 2>/dev/null || true
-    fi
-    if [[ ! -s "$WORK_DIR/slowdns" ]] || grep -q "404: Not Found" "$WORK_DIR/slowdns" 2>/dev/null; then
-        if [[ -f "/root/backup_slowdns_etc.tar.gz" ]]; then
-            tar -xzf /root/backup_slowdns_etc.tar.gz -C /tmp 2>/dev/null && cp /tmp/etc/slowdns/slowdns "$WORK_DIR/"
-        elif [[ -f "/root/slowdns.tar.gz" ]]; then
-            tar -xzf /root/slowdns.tar.gz -C "$WORK_DIR" slowdns 2>/dev/null || true
-        fi
-    fi
+# --- RULE 3: RAM >= 2 GB (>= 1750 MB) -> FULL TENCENT DUAL-MODE (DNSTT + HTTP CUSTOM + DEMUX + BRIDGE) ---
+echo -e "${Green}[*] RAM ${RAM_MB} MB (>= 2 GB): Menginstall SlowDNS Dual-Mode Tencent (dnstt + HTTP Custom Khusus HC)...${NC}"
+
+# 1. Pasang /root/slowdns (HTTP Custom Khusus HC)
+mkdir -p /root/slowdns
+wget -q -O /root/slowdns/slowdns "${REPO_RAW}/slowdns"
+wget -q -O /root/slowdns/install.sh "${REPO_RAW}/install.sh"
+wget -q -O /usr/local/bin/slowdns-demux.py "${REPO_RAW}/slowdns-demux.py"
+wget -q -O /usr/local/bin/dnstt-xl-bridge.py "${REPO_RAW}/dnstt-xl-bridge.py"
+chmod 0755 /root/slowdns/slowdns /root/slowdns/install.sh /usr/local/bin/slowdns-demux.py /usr/local/bin/dnstt-xl-bridge.py
+
+if [[ ! -s /root/slowdns/server.key || ! -s /root/slowdns/server.pub ]]; then
+    /root/slowdns/slowdns -gen-key -privkey-file /root/slowdns/server.key -pubkey-file /root/slowdns/server.pub
 fi
+chmod 0600 /root/slowdns/server.key
+chmod 0644 /root/slowdns/server.pub
+ln -sf /root/slowdns/server.pub /etc/slowdns/server.pub
+cp -f /root/slowdns/server.pub /root/server.pub
 
-chown root:root "$WORK_DIR/install.sh" "$WORK_DIR/slowdns"
-chmod 0755 "$WORK_DIR/install.sh" "$WORK_DIR/slowdns"
-dos2unix "$WORK_DIR/install.sh" >/dev/null 2>&1
-
-# 5. Salin atau Buat Key Baru & Pre-konfigurasi slowdns.env
-if [[ ! -f "$WORK_DIR/server.key" ]]; then
-    if [[ -f "/root/slowdns/server.key" && -f "/root/slowdns/server.pub" ]]; then
-        cp -f /root/slowdns/server.key "$WORK_DIR/server.key"
-        cp -f /root/slowdns/server.pub "$WORK_DIR/server.pub"
-    elif [[ -f "/root/backup_slowdns_etc.tar.gz" ]]; then
-        tar -xzf /root/backup_slowdns_etc.tar.gz -C /tmp 2>/dev/null
-        cp -f /tmp/etc/slowdns/server.key "$WORK_DIR/server.key" 2>/dev/null || true
-        cp -f /tmp/etc/slowdns/server.pub "$WORK_DIR/server.pub" 2>/dev/null || true
-    fi
-fi
-
-if [[ ! -f "$WORK_DIR/server.key" ]]; then
-    "$WORK_DIR/slowdns" -gen-key -privkey-file "$WORK_DIR/server.key" -pubkey-file "$WORK_DIR/server.pub"
-fi
-
-if [[ -f "$WORK_DIR/server.key" && -f "$WORK_DIR/server.pub" ]]; then
-    chown root:root "$WORK_DIR/server.key" "$WORK_DIR/server.pub"
-    chmod 0600 "$WORK_DIR/server.key"
-    chmod 0644 "$WORK_DIR/server.pub"
-fi
-
-# Ambil daftar IP publik untuk NOTRACK binding
-DIRECT_BINDINGS=$(ip -o -4 addr show scope global | awk '{sub(/@.*/, "", $2); split($4, a, "/"); print a[1]","$2}' | tr '\n' ' ' | sed 's/ $//')
-
-cat > "$WORK_DIR/slowdns.env" <<EOF
+cat > /root/slowdns/slowdns.env <<ENVF
 SLOWDNS_BINARY="slowdns"
-SLOWDNS_UDP_ADDR=":53"
-SLOWDNS_PRIVKEY_FILE="$WORK_DIR/server.key"
-SLOWDNS_DOMAIN="$NS_DOMAIN"
-SLOWDNS_UPSTREAM_ADDR="$TARGET_PORT"
+SLOWDNS_UDP_ADDR="127.0.0.1:5354"
+SLOWDNS_PRIVKEY_FILE="/root/slowdns/server.key"
+SLOWDNS_DOMAIN="${NS_DOMAIN}"
+SLOWDNS_UPSTREAM_ADDR="127.0.0.1:5358"
 SLOWDNS_EXTRA_ARGS=""
 SLOWDNS_DIRECT_IPV4=""
 SLOWDNS_DIRECT_INTERFACE=""
-SLOWDNS_DIRECT_BINDINGS="$DIRECT_BINDINGS"
-EOF
+SLOWDNS_DIRECT_BINDINGS=""
+ENVF
+chmod 0600 /root/slowdns/slowdns.env
 
-chown root:root "$WORK_DIR/slowdns.env"
-chmod 0600 "$WORK_DIR/slowdns.env"
+cat > /etc/systemd/system/slowdns.service <<'UNIT'
+[Unit]
+Description=SlowDNS server (HTTP Custom Khusus HC)
+After=network-online.target
+Wants=network-online.target
 
-# 6. Jalankan Installer Baru dalam Mode Non-Interaktif
-cd "$WORK_DIR"
-bash "$WORK_DIR/install.sh" install
+[Service]
+WorkingDirectory=/root/slowdns
+EnvironmentFile=/root/slowdns/slowdns.env
+ExecStart=/root/slowdns/slowdns -udp ${SLOWDNS_UDP_ADDR} -privkey-file ${SLOWDNS_PRIVKEY_FILE} $SLOWDNS_EXTRA_ARGS ${SLOWDNS_DOMAIN} ${SLOWDNS_UPSTREAM_ADDR}
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=1048576
 
-PUB_KEY=$(cat "$WORK_DIR/server.pub" 2>/dev/null)
-echo -e "${BGreen} [OK] SlowDNS Berhasil Diinstal!${NC}"
-echo -e "${BGreen} NS Domain  : $NS_DOMAIN${NC}"
-echo -e "${BGreen} Public Key : $PUB_KEY${NC}"
-echo -e "${BGreen} Upstream   : $TARGET_PORT${NC}"
+[Install]
+WantedBy=multi-user.target
+UNIT
 
-# 7. Kirim Notifikasi ke Bot Telegram jika variabel bot ada
-if [[ -n "$AUTO_CHATID" ]]; then
-    TOKEN="8401742770:AAFs81f2dBEfAIgr9uq2i_96ryclSG95ue8"
-    URL="https://api.telegram.org/bot$TOKEN/sendMessage"
-    
-    TEXT="<b>⚙️ SLOWDNS UPDATED & INSTALLED</b>%0A"
-    TEXT+="<code>───────────────────────────────</code>%0A"
-    TEXT+="🌐 <b>IP VPS      :</b> <code>$(curl -s ifconfig.me)</code>%0A"
-    TEXT+="🔑 <b>NS Domain  :</b> <code>$NS_DOMAIN</code>%0A"
-    TEXT+="🔓 <b>Public Key :</b> <code>$PUB_KEY</code>%0A"
-    TEXT+="🚪 <b>Target Port :</b> <code>$TARGET_PORT</code>%0A"
-    TEXT+="⚡ <b>Mode        :</b> <code>Direct UDP 53 (NOTRACK)</code>%0A"
-    TEXT+="🕒 <b>Waktu       :</b> <code>$(date +'%Y-%m-%d %H:%M:%S')</code>%0A"
-    TEXT+="<code>─────────────────────────────</code>%0A"
-    TEXT+="🤖 <b>Hokage Legend SlowDNS Service</b>"
+mkdir -p /etc/systemd/system/slowdns.service.d
+cat > /etc/systemd/system/slowdns.service.d/dual-mode.conf <<'CONF'
+[Service]
+ExecStartPre=
+ExecStopPost=
+CONF
 
-    KEYBOARD='{"inline_keyboard": [[{"text": "« KEMBALI KE MENU", "callback_data": "menu"}]]}'
+# 2. Pasang dnstt backend (127.0.0.1:5353 -> SSH/Dropbear)
+cat > /etc/systemd/system/dnstt.service <<UNIT
+[Unit]
+Description=dnstt SlowDNS server (Dual Mode Backend)
+After=network.target
 
-    curl -s -X POST "$URL" \
-         -d chat_id="$AUTO_CHATID" \
-         -d text="$TEXT" \
-         -d parse_mode="html" \
-         -d reply_markup="$KEYBOARD" > /dev/null 2>&1
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5353 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} ${DNSTT_UPSTREAM}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# 3. Pasang slowdns-demux (127.0.0.1:5358 -> SSH / HTTP-WS / TLS-WS / gRPC)
+cat > /etc/systemd/system/slowdns-demux.service <<'UNIT'
+[Unit]
+Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC)
+After=network-online.target haproxy.service nginx.service xray.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/local/bin/slowdns-demux.py
+Restart=always
+RestartSec=1
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# 4. Konfigurasi dnstt-xl-bridge (listen di <LOCAL_IP>:53 agar aman meski systemd-resolved pakai 127.0.0.53)
+python3 - "$LOCAL_IP" "$PUBLIC_IP" "$NS_DOMAIN" <<'PY'
+import sys, json
+lip, pip, ns = sys.argv[1], sys.argv[2], sys.argv[3]
+with open("/etc/slowdns/bridge.json", "w") as f:
+    json.dump({"listen_ip": lip, "public_ip": pip, "ns_domain": ns}, f, indent=2)
+PY
+
+# Tambah NOTRACK UDP 53 agar throughput stabil
+if [[ -n "$PRIMARY_IFACE" && -n "$LOCAL_IP" ]]; then
+    iptables -t raw -C PREROUTING -d "$LOCAL_IP" -i "$PRIMARY_IFACE" -p udp --dport 53 -m comment --comment slowdns-direct -j CT --notrack 2>/dev/null || \
+        iptables -t raw -I PREROUTING -d "$LOCAL_IP" -i "$PRIMARY_IFACE" -p udp --dport 53 -m comment --comment slowdns-direct -j CT --notrack 2>/dev/null || true
+    iptables -t raw -C OUTPUT -s "$LOCAL_IP" -p udp --sport 53 -m comment --comment slowdns-direct -j CT --notrack 2>/dev/null || \
+        iptables -t raw -I OUTPUT -s "$LOCAL_IP" -p udp --sport 53 -m comment --comment slowdns-direct -j CT --notrack 2>/dev/null || true
+    netfilter-persistent save >/dev/null 2>&1 || true
 fi
+
+cat > /etc/systemd/system/dnstt-xl-bridge.service <<'UNIT'
+[Unit]
+Description=dnstt + HTTP Custom SlowDNS Dual-Mode Bridge
+After=network.target dnstt.service slowdns.service slowdns-demux.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/dnstt-xl-bridge.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable dnstt slowdns slowdns-demux dnstt-xl-bridge
+systemctl restart dnstt slowdns slowdns-demux dnstt-xl-bridge
+
+PUB_KEY=$(cat /root/slowdns/server.pub)
+DNSTT_PUB=$(cat /etc/dnstt/server.pub)
+echo -e "${Green}[OK] SlowDNS Dual-Mode (Tencent Architecture) Berhasil Diinstall!${NC}"
+echo -e "======================================================"
+echo -e " RAM Terdeteksi    : ${Green}${RAM_MB} MB (>= 2 GB)${NC}"
+echo -e " NS Domain         : ${Green}${NS_DOMAIN}${NC}"
+echo -e " Key HTTP Custom   : ${Green}${PUB_KEY}${NC}"
+echo -e " Key dnstt Standard: ${Green}${DNSTT_PUB}${NC}"
+echo -e " Public IP         : ${Green}${PUBLIC_IP}${NC}"
+echo -e " Bridge Listen     : ${Green}${LOCAL_IP}:53 (UDP)${NC}"
+echo -e "======================================================"
