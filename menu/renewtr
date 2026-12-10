@@ -1,55 +1,152 @@
 #!/bin/bash
+NC='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+YELLOW='\033[1;33m'
+WHITE='\033[1;37m'
+PURPLE='\033[1;95m'
 
-red='\e[1;31m'
-green='\e[0;32m'
-NC='\e[0m'
-green() { echo -e "\\033[32;1m${*}\\033[0m"; }
-red() { echo -e "\\033[31;1m${*}\\033[0m"; }
+# FUNGSI GARIS KUNING SOLID
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
 
 clear
+# Ambil data user ke array
+mapfile -t user_list < <(grep -E "^#! " "/etc/xray/config.json" | cut -d ' ' -f 2 | sort | uniq)
+NUMBER_OF_CLIENTS=${#user_list[@]}
 
-NUMBER_OF_CLIENTS=$(grep -c -E "^#! " "/etc/xray/config.json")
-	if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
-		clear
-        echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-        echo -e "           Renew Trojan          \E[0m"
-        echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-		echo ""
-		echo "You have no existing clients!"
-		echo ""
-		echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-        echo ""
-        read -n 1 -s -r -p "Press any key to back on menu"
-        menu
-	fi
-
-	clear
-	echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo -e "           Renew Trojan       \E[0m"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
-  	grep -E "^#! " "/etc/xray/config.json" | cut -d ' ' -f 2-3 | column -t | sort | uniq
-    echo ""
-    red "tap enter to go back"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-	read -rp "Input Username : " user
-    if [ -z $user ]; then
-    menu
-    else
-    rm -f /etc/kyt/limit/trojan/ip/${user}
-    rm -f /etc/trojan/$user
-    read -p "Expired (days): " masaaktif
-    read -p "Limit User (GB): " Quota
-    read -p "Limit User (IP): " iplim
-    exp=$(grep -wE "^#! $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-    mkdir -p /etc/kyt/limit/trojan/ip
-echo ${iplim} >> /etc/kyt/limit/trojan/ip/${user}
-if [ ! -e /etc/trojan ]; then
-  mkdir -p /etc/trojan
+if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
+    clear
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                 ${PURPLE}RENEW TROJAN${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    echo -e "  ${RED}Anda belum memiliki klien Trojan yang aktif!${NC}"
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+    m-trojan
+    exit 0
 fi
 
-if [ -z ${Quota} ]; then
-  Quota="0"
+clear
+print_yellow "══════════════════════════════════════════════════"
+echo -e "                 ${PURPLE}RENEW TROJAN${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e ""
+echo -e "  ${WHITE}Daftar Klien Trojan Aktif:${NC}"
+print_yellow "──────────────────────────────────────────────────"
+printf "  ${CYAN}%-4s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} ${GREEN}%-10s${NC}\n" "NO" "USERNAME" "EXPIRED" "SISA WAKTU"
+print_yellow "──────────────────────────────────────────────────"
+
+# Membaca data dan menghitung sisa hari
+no=1
+now=$(date -d "$(date +%Y-%m-%d)" +%s)
+for usr in "${user_list[@]}"; do
+    exp=$(grep -wE "^#! $usr" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+    if [[ -n "$exp" ]]; then
+        exp_s=$(date -d "$exp" +%s 2>/dev/null)
+        if [[ -n "$exp_s" ]]; then
+            sisa=$(( (exp_s - now) / 86400 ))
+            if [[ $sisa -lt 0 ]]; then sisa=0; fi
+            printf "  ${CYAN}%-4s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} ${GREEN}(%s Hari)${NC}\n" "$no)" "${usr:0:15}" "$exp" "$sisa"
+        fi
+    fi
+    ((no++))
+done
+
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${RED}*Tekan ENTER (Kosongkan) untuk Batal/Kembali${NC}"
+echo -e ""
+
+# INPUT NOMOR ATAU USERNAME
+read -rp "  Pilih User (Nomor/Nama) : " input_user
+
+# Jika kosong, kembali ke menu
+if [[ -z "$input_user" ]]; then
+    m-trojan
+    exit 0
+fi
+
+# Cek apakah input berupa angka dan ada di rentang list
+if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ "$input_user" -le ${#user_list[@]} ]] && [[ "$input_user" -gt 0 ]]; then
+    user="${user_list[$((input_user-1))]}"
+else
+    # Jika input berupa huruf (nama)
+    user="$input_user"
+fi
+
+# Validasi apakah user benar-benar ada di config
+if ! grep -q "^#! $user" "/etc/xray/config.json"; then
+    echo -e "\n  ${RED}Error: Username '$user' tidak ditemukan!${NC}"
+    sleep 2
+    m-trojan
+    exit 0
+fi
+
+# ========================================================
+# MENGAMBIL DATA LAMA (SEBELUM DIHAPUS/DIUBAH)
+# ========================================================
+old_exp=$(grep -wE "^#! $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+
+old_quota="0"
+[[ -f "/etc/trojan/$user" ]] && old_quota=$(cat "/etc/trojan/$user")
+if [[ "$old_quota" -gt 0 ]]; then
+    old_q_gb=$((old_quota / 1073741824))
+    disp_old_q="${old_q_gb} GB"
+else
+    disp_old_q="Unlimited"
+fi
+
+old_limit="0"
+[[ -f "/etc/kyt/limit/trojan/ip/$user" ]] && old_limit=$(cat "/etc/kyt/limit/trojan/ip/$user")
+if [[ -z "$old_limit" || "$old_limit" == "0" ]]; then
+    disp_old_ip="Unlimited"
+else
+    disp_old_ip="${old_limit} Device"
+fi
+
+# ========================================================
+# MEMINTA INPUT BARU
+# ========================================================
+echo -e "\n  ${CYAN}Memperbarui Akun : ${WHITE}$user${NC}"
+echo -e ""
+read -p "  Tambahan Masa Aktif (Hari) : " masaaktif
+read -p "  Limit Quota Data (GB)      : " Quota
+read -p "  Limit IP Device (Angka)    : " iplim
+
+masaaktif=${masaaktif:-0}
+Quota=${Quota:-0}
+iplim=${iplim:-0}
+
+rm -f /etc/kyt/limit/trojan/ip/${user}
+rm -f /etc/trojan/$user
+
+# PROSES FORMAT TAMPILAN BARU (0 = UNLIMITED)
+if [[ "$Quota" == "0" ]]; then
+    disp_new_q="Unlimited"
+else
+    disp_new_q="${Quota} GB"
+fi
+
+if [[ "$iplim" == "0" ]]; then
+    disp_new_ip="Unlimited"
+else
+    disp_new_ip="${iplim} Device"
+fi
+
+# PROSES LIMIT IP
+mkdir -p /etc/kyt/limit/trojan/ip
+if [[ "$iplim" -gt 0 ]]; then
+    echo ${iplim} > /etc/kyt/limit/trojan/ip/${user}
+fi
+
+# PROSES QUOTA
+if [ ! -e /etc/trojan ]; then
+  mkdir -p /etc/trojan
 fi
 
 c=$(echo "${Quota}" | sed 's/[^0-9]*//g')
@@ -58,27 +155,44 @@ d=$((${c} * 1024 * 1024 * 1024))
 if [[ ${c} != "0" ]]; then
   echo "${d}" >/etc/trojan/${user}
 fi
-    now=$(date +%Y-%m-%d)
-    d1=$(date -d "$exp" +%s)
-    d2=$(date -d "$now" +%s)
+
+# PROSES TANGGAL EXPIRED
+now_date=$(date +%Y-%m-%d)
+d1=$(date -d "$old_exp" +%s)
+d2=$(date -d "$now_date" +%s)
+
+# Jika expired date sudah lewat, hitung dari hari ini, jika belum hitung dari sisa harinya
+if [[ "$d1" -lt "$d2" ]]; then
+    exp4=$(date -d "$now_date + $masaaktif days" +"%Y-%m-%d")
+else
     exp2=$(( (d1 - d2) / 86400 ))
     exp3=$(($exp2 + $masaaktif))
-    exp4=`date -d "$exp3 days" +"%Y-%m-%d"`
-    sed -i "/#! $user/c\#! $user $exp4" /etc/xray/config.json
-    sed -i "/#! $user/c\#! $user $exp4" /root/akun/trojan/.trojan.conf
-    systemctl restart xray > /dev/null 2>&1
-    clear
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo " Trojan Account Was Successfully Renewed"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
-    echo " Client Name : $user"
-    echo " Expired On  : $exp4"
-    echo " User Quota  : $Quota"
-    echo " User Limit IP: $iplim"
-    echo ""
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
-    read -n 1 -s -r -p "Press any key to back on menu"
-    menu
-    fi
+    exp4=$(date -d "$now_date + $exp3 days" +"%Y-%m-%d")
+fi
+
+# UPDATE CONFIG
+sed -i "/^#! $user/c\#! $user $exp4" /etc/xray/config.json
+sed -i "/^#! $user/c\#! $user $exp4" /root/akun/trojan/.trojan.conf 2>/dev/null
+systemctl restart xray > /dev/null 2>&1
+
+clear
+echo -e ""
+print_yellow "══════════════════════════════════════════════════"
+echo -e "             ${PURPLE}RENEW TROJAN SUCCESS${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e "  ${CYAN}Client Name${NC}   : ${WHITE}$user${NC}"
+echo -e "  ${CYAN}Durasi Renew${NC}  : ${GREEN}+$masaaktif Hari${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${WHITE}[ INFO SEBELUM RENEW ]${NC}"
+echo -e "  ${CYAN}Expired On${NC}    : ${RED}$old_exp${NC}"
+echo -e "  ${CYAN}User Quota${NC}    : ${YELLOW}$disp_old_q${NC}"
+echo -e "  ${CYAN}Limit IP${NC}      : ${YELLOW}$disp_old_ip${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${WHITE}[ INFO SESUDAH RENEW ]${NC}"
+echo -e "  ${CYAN}Expired On${NC}    : ${GREEN}$exp4${NC}"
+echo -e "  ${CYAN}User Quota${NC}    : ${WHITE}$disp_new_q${NC}"
+echo -e "  ${CYAN}Limit IP${NC}      : ${WHITE}$disp_new_ip${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e ""
+read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+m-trojan

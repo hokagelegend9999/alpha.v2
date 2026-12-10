@@ -1,59 +1,345 @@
 #!/bin/bash
-clear
-########## COLOR ##########
-ORANGE='\033[0;33m'
-pp="\033[42m"
-xz="\033[1;93m"
-z="\033[96m"
-NC="\033[0m"
-g="\033[1;92m"
-y='\033[1;33m' #yellow
-clear
+
+# ==================================================
+#  ALPHA SCRIPT TELEGRAM PRO - FINAL FIX
+# ==================================================
+
+# // Definisi Warna (Universal \033)
+NC='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+WHITE='\033[1;37m'
+BOLD='\033[1m'
+YELLOW='\033[1;33m'
+PURPLE='\033[1;95m'
+
+# // Definisi Status Indikator
+STS_ON="\033[1;32mON\033[0m"
+STS_OFF="\033[1;31mOFF\033[0m"
+
+# // URL Installer & Izin
+BOT_INSTALLER_URL="https://github.com/hokagelegend9999/alpha.v2/raw/refs/heads/main/bot/bot.sh"
 IPVPES="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
+
+# // PATH FILE BACKUP
+BACKUP_CMD="/usr/local/sbin/backup"
+
+# // Clear Screen
 clear
-ipsaya=$(curl -sS ipv4.icanhazip.com)
-data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
-date_list=$(date +"%Y-%m-%d" -d "$data_server")
-checking_sc() {
-  useexp=$(wget -qO- $IPVPES | grep $ipsaya | awk '{print $3}')
-  if [[ $date_list < $useexp ]]; then
-    echo -ne
-  else
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    echo -e ""
-    echo -e "            ${RED}PERMISSION DENIED !${NC}"
-    echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
-    echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
-    echo -e "             \033[0;33mContact Admin :${NC}"
-    echo -e "      \033[0;36mTelegram${NC} https://t.me/hokagelegend1"
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    exit
-  fi
+
+# ==================================================
+# FUNGSI HELPER & LAYOUT (SOLID LINE)
+# ==================================================
+
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
 }
+
+# Fungsi Loading Bar
+fun_bar() {
+    CMD="$1"
+    (
+        [[ -e $HOME/fim ]] && rm $HOME/fim
+        $CMD >/dev/null 2>&1
+        touch $HOME/fim
+    ) >/dev/null 2>&1 &
+
+    tput civis
+    echo -ne "  \033[1;33mSedang Memproses \033[1;37m- \033[1;33m["
+    while true; do
+        for ((i = 0; i < 18; i++)); do
+            echo -ne "\033[1;32m#"
+            sleep 0.1s
+        done
+        if [[ -e $HOME/fim ]]; then
+            rm $HOME/fim
+            break
+        fi
+        echo -e "\033[1;33m]"
+        sleep 1s
+        tput cuu1
+        tput dl1
+        echo -ne "  \033[1;33mSedang Memproses \033[1;37m- \033[1;33m["
+    done
+    echo -e "\033[1;33m]\033[1;37m -\033[1;32m SUKSES !\033[1;37m"
+    tput cnorm
+}
+
+# Fungsi Cek IP
+checking_sc() {
+    MYIP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+    DATE_SERVER=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+    TODAY=$(date +"%Y-%m-%d" -d "$DATE_SERVER")
+    
+    local useexp=$(wget -qO- $IPVPES | grep $MYIP | awk '{print $3}')
+    local client_name=$(wget -qO- $IPVPES | grep $MYIP | awk '{print $2}')
+    
+    if [[ "$TODAY" < "$useexp" ]]; then
+        EXP_DATE=$useexp
+        CLIENT_NAME=$client_name
+        current_epoch=$(date -d "$(date +%Y-%m-%d)" +%s)
+        exp_epoch=$(date -d "$useexp" +%s)
+        days_remaining=$(( (exp_epoch - current_epoch) / 86400 ))
+        return 0
+    else
+        clear
+        echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+        echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
+        echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+        echo -e "             ${RED}PERMISSION DENIED !${NC}"
+        echo -e "   \033[1;33mYour VPS${NC} $MYIP \033[1;33mHas been Banned${NC}"
+        exit 1
+    fi
+}
+# Cek IP saat start
 checking_sc
-clear
-echo -e "  ${y}┌──────────────────────────────────────────┐${NC}"
-echo -e "  ${y}│${NC}                 MENU BOT            $NC"
-echo -e "  ${y}└──────────────────────────────────────────┘${NC}"
-echo -e "  ${y}┌──────────────────────────────────────────┐${NC}"
-echo -e "  ${y}│${NC}${g} 1.${NC} \033[0;36m Menu BOT Panel ${NC}"
-echo -e "  ${y}│${NC}${g} 2.${NC} \033[0;36m Menu BOT Notifikasi ${NC}"
-echo -e "  ${y}│${NC}${g} 3.${NC} \033[0;36m Menu BOT Backup ${NC}"
-echo -e "  ${y}│${NC}${g} x.${NC} \033[0;36m Exit Menu BOT ${NC}"
-echo -e "  ${y}└──────────────────────────────────────────┘${NC}"
-echo -e ""
-read -p "   Select From Options [ 1 - 3 or x ] : " menu
-case $menu in
-1) clear ; checking_sc ; mbot-panel ;;
-2) clear ; checking_sc ; bot ;;
-3) clear ; checking_sc ; 
-echo -e "Note: "
-echo -e "Sebelum Menggunakan BOT Backup"
-echo -e "Harap Setup Dulu ID & Bot Token Kamu !"
-sleep 2
-mbot-backup ;;
-0) menu ;;
-*) m-bot ;;
-esac
+
+# ==================================================
+# LOGIC BOT PANEL
+# ==================================================
+
+func_restart_bot() {
+    clear
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "               ${PURPLE}RESTART BOT SERVICE${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "  \033[1;91mRestarting systemd kyt...\033[1;37m"
+    restart_cmd() { systemctl restart kyt; }
+    fun_bar 'restart_cmd'
+    echo -e ""
+    read -n 1 -s -r -p "Press [ Enter ] to back on menu"
+    bot_panel_menu
+}
+
+func_stop_bot() {
+    clear
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                ${PURPLE}STOP BOT SERVICE${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "  \033[1;91mStopping systemd kyt...\033[1;37m"
+    stop_cmd() { systemctl stop kyt; }
+    fun_bar 'stop_cmd'
+    echo -e ""
+    read -n 1 -s -r -p "Press [ Enter ] to back on menu"
+    bot_panel_menu
+}
+
+# ==================================================
+# FUNGSI BARU: JADWAL BACKUP 
+# ==================================================
+func_schedule_backup() {
+    clear
+    # Cek Status Cron
+    if crontab -l 2>/dev/null | grep -q "$BACKUP_CMD"; then
+        sts_backup="$STS_ON"
+        sch=$(crontab -l | grep "$BACKUP_CMD" | head -n 1 | awk '{print $2}')
+        if [[ "$sch" == "*" ]]; then info_sch="Setiap 1 Jam"; 
+        elif [[ "$sch" == "*/6" ]]; then info_sch="Setiap 6 Jam";
+        elif [[ "$sch" == "*/12" ]]; then info_sch="Setiap 12 Jam";
+        elif [[ "$sch" == "0" ]]; then info_sch="Harian (00:00)";
+        else 
+            sch_hour=$(crontab -l | grep "$BACKUP_CMD" | head -n 1 | awk '{print $2}')
+            info_sch="Jam $sch_hour:00 (Harian)"
+        fi
+    else
+        sts_backup="$STS_OFF"
+        info_sch="-"
+    fi
+
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "              ${PURPLE}AUTO BACKUP SCHEDULER${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    printf " ${WHITE}Status Auto Backup : %-15b ${NC}\n" "$sts_backup"
+    printf " ${WHITE}Jadwal Saat Ini    : ${YELLOW}%-21s ${NC}\n" "$info_sch"
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "   ${CYAN}[01]${NC} ${GREEN}•${NC} Backup Setiap 1 Jam"
+    echo -e "   ${CYAN}[02]${NC} ${GREEN}•${NC} Backup Setiap 6 Jam"
+    echo -e "   ${CYAN}[03]${NC} ${GREEN}•${NC} Backup Setiap 12 Jam"
+    echo -e "   ${CYAN}[04]${NC} ${GREEN}•${NC} Backup Harian (Jam 00:00)"
+    echo -e "   ${CYAN}[05]${NC} ${GREEN}•${NC} Atur Waktu Manual (Set Jam)"
+    echo -e "   ${CYAN}[06]${NC} ${RED}•${NC} Matikan Auto Backup (OFF)"
+    echo -e ""
+    echo -e "   ${RED}[00]${NC} ${YELLOW}•${NC} Kembali ke Menu Utama"
+    print_yellow "══════════════════════════════════════════════════"
+    
+    echo -ne "  ${WHITE}Select Option : ${NC}"
+    read -r ab_opt
+    
+    update_cron() {
+        crontab -l 2>/dev/null | grep -v "$BACKUP_CMD" | crontab -
+        if [[ "$1" != "off" ]]; then
+            (crontab -l 2>/dev/null; echo "$1") | crontab -
+        fi
+    }
+
+    case $ab_opt in
+        1|01)
+            cmd_1() { update_cron "0 * * * * $BACKUP_CMD"; }
+            echo -e ""; fun_bar 'cmd_1'; func_schedule_backup ;;
+        2|02)
+            cmd_2() { update_cron "0 */6 * * * $BACKUP_CMD"; }
+            echo -e ""; fun_bar 'cmd_2'; func_schedule_backup ;;
+        3|03)
+            cmd_3() { update_cron "0 */12 * * * $BACKUP_CMD"; }
+            echo -e ""; fun_bar 'cmd_3'; func_schedule_backup ;;
+        4|04)
+            cmd_4() { update_cron "0 0 * * * $BACKUP_CMD"; }
+            echo -e ""; fun_bar 'cmd_4'; func_schedule_backup ;;
+        5|05)
+            echo -e ""
+            echo -e "  ${WHITE}Masukkan Jam Backup (Format 24 Jam, 0-23)${NC}"
+            echo -e "  ${YELLOW}Contoh: 7 = Jam 7 Pagi, 23 = Jam 11 Malam${NC}"
+            echo -e ""
+            read -p "  Input Jam : " jam_input
+            
+            if [[ "$jam_input" =~ ^[0-9]+$ ]] && [ "$jam_input" -ge 0 ] && [ "$jam_input" -le 23 ]; then
+                 cmd_5() { update_cron "0 $jam_input * * * $BACKUP_CMD"; }
+                 echo -e ""; fun_bar 'cmd_5'; func_schedule_backup
+            else
+                 echo -e "  ${RED}Input tidak valid! Harap masukkan angka 0-23.${NC}"
+                 sleep 2; func_schedule_backup
+            fi
+            ;;
+        6|06)
+            cmd_6() { update_cron "off"; }
+            echo -e ""; fun_bar 'cmd_6'; func_schedule_backup ;;
+        0|00) show_main_menu ;;
+        *) func_schedule_backup ;;
+    esac
+}
+
+# ==================================================
+# SUB-MENU: BOT PANEL (FIXED)
+# ==================================================
+bot_panel_menu() {
+    clear
+    if systemctl is-active --quiet kyt; then 
+        s_bot="$STS_ON"
+    else 
+        s_bot="$STS_OFF"
+    fi
+
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                  ${PURPLE}MENU BOT PANEL${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    printf " ${WHITE}Status Bot Service : %-15b ${NC}\n" "$s_bot"
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "   ${CYAN}[01]${NC} ${GREEN}•${NC} Installer Bot Panel (Add)"
+    echo -e "   ${CYAN}[02]${NC} ${RED}•${NC} Delete Bot Panel (Hapus)"
+    echo -e "   ${CYAN}[03]${NC} ${RED}•${NC} Stop Service Bot"
+    echo -e "   ${CYAN}[04]${NC} ${GREEN}•${NC} Restart Service Bot"
+    echo -e "   ${CYAN}[05]${NC} ${GREEN}•${NC} Menu Fitur Bot Telegram"
+    echo -e ""
+    echo -e "   ${RED}[00]${NC} ${YELLOW}•${NC} Kembali ke Menu Utama"
+    print_yellow "══════════════════════════════════════════════════"
+    
+    echo -ne "  ${WHITE}Select Option : ${NC}"
+    read -r opt
+    case $opt in
+        1|01) clear; echo -e "${GREEN}[INFO] Downloading...${NC}"; wget -q "${BOT_INSTALLER_URL}" -O bot.sh && chmod +x bot.sh && ./bot.sh ;;
+        2|02) clear; if command -v hapus-bot &> /dev/null; then hapus-bot; else echo -e "${RED}Script hapus-bot not found.${NC}"; sleep 2; bot_panel_menu; fi ;;
+        3|03) func_stop_bot ;;
+        4|04) func_restart_bot ;;
+        5|05) clear; if command -v menu-bot &> /dev/null; then menu-bot; else echo -e "${RED}Script menu-bot not found.${NC}"; sleep 2; bot_panel_menu; fi ;;
+        0|00) show_main_menu ;;
+        *) bot_panel_menu ;;
+    esac
+}
+
+# ==================================================
+# MAIN MENU DISPLAY
+# ==================================================
+show_main_menu() {
+    clear
+    # Get Data
+    os_name=$(grep -w PRETTY_NAME /etc/os-release | head -n1 | sed 's/PRETTY_NAME//g' | sed 's/=//g' | sed 's/"//g')
+    IPVPS=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+    tram=$(free -m | awk 'NR==2 {print $2}')
+    uram=$(free -m | awk 'NR==2 {print $3}')
+    ram_display="$uram MB / $tram MB"
+    domain=$(cat /etc/xray/domain 2>/dev/null || echo "Domain Not Set")
+
+    # Check Services
+    if systemctl is-active --quiet xray; then s_xray="$STS_ON"; else s_xray="$STS_OFF"; fi
+    if systemctl is-active --quiet nginx; then s_nginx="$STS_ON"; else s_nginx="$STS_OFF"; fi
+    if systemctl is-active --quiet kyt; then s_bot="$STS_ON"; else s_bot="$STS_OFF"; fi
+    
+    ws_stat=$(systemctl status ws | grep Active | awk '{print $3}' | tr -d '()')
+    if [[ $ws_stat == "running" ]]; then s_ws="$STS_ON"; else s_ws="$STS_OFF"; fi
+
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "          ${PURPLE}❖ ALPHA SCRIPT TELEGRAM PRO ❖${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    printf " ${WHITE}Client : ${GREEN}%-26s ${NC}\n" "${CLIENT_NAME:-User}"
+    printf " ${WHITE}Expiry : ${GREEN}%-26s ${NC}\n" "${days_remaining} Days"
+    echo -e " ──────────────────────────────────────────────────"
+    printf " ${CYAN}OS     : ${WHITE}%-22s ${NC}\n" "$os_name"
+    printf " ${CYAN}IP     : ${WHITE}%-22s ${NC}\n" "$IPVPS"
+    printf " ${CYAN}RAM    : ${WHITE}%-22s ${NC}\n" "$ram_display"
+    
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                   ${PURPLE}SERVICE STATUS${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    printf " ${CYAN}%-24s %b ${NC}\n" "Xray Core" "$s_xray"
+    printf " ${CYAN}%-24s %b ${NC}\n" "Nginx Webserver" "$s_nginx"
+    printf " ${CYAN}%-24s %b ${NC}\n" "WebSocket" "$s_ws"
+    printf " ${CYAN}%-24s %b ${NC}\n" "Bot Telegram" "$s_bot"
+
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                    ${PURPLE}MENU OPTIONS${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    echo -e "   ${CYAN}[01]${NC} ${GREEN}•${NC} Menu BOT Panel"
+    echo -e "   ${CYAN}[02]${NC} ${GREEN}•${NC} Menu BOT Notifikasi"
+    echo -e "   ${CYAN}[03]${NC} ${GREEN}•${NC} Menu BOT Backup (Manual)"
+    echo -e "   ${CYAN}[04]${NC} ${GREEN}•${NC} UPDATE BOT TELEGRAM"
+    echo -e "   ${CYAN}[05]${NC} ${GREEN}•${NC} Menu Jadwal Backup (Auto)"
+    echo -e ""
+    echo -e "   ${RED}[00]${NC} ${YELLOW}•${NC} Exit Menu / Kembali"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e " ${WHITE}${BOLD}               CONTACT SUPPORT${NC}"
+    print_yellow " ──────────────────────────────────────────────────"
+    printf " ${GREEN}Whatsapp :${WHITE} %-21s ${NC}\n" "087726917005"
+    echo -e ""
+    echo -ne "  ${WHITE}Select Option : ${NC}"
+}
+
+# ==================================================
+# LOOP UTAMA
+# ==================================================
+while true; do
+    show_main_menu
+    read -r menu
+    case $menu in
+        1|01) checking_sc; bot_panel_menu ;;
+        2|02) clear; checking_sc; bot ;;
+        3|03) 
+            clear; checking_sc
+            echo -e "\n${YELLOW}Note: Harap Setup ID & Token sebelum backup!${NC}"
+            sleep 2; mbot-backup
+            ;;
+        4|04)
+            clear
+            echo -e "${GREEN} [INFO] Mengunduh Script Update Terbaru dari GitHub...${NC}"
+            rm -f /root/update-bot
+            wget -q -O /root/update-bot "https://github.com/hokagelegend9999/alpha.v2/raw/refs/heads/main/bot/update-bot"
+            chmod +x /root/update-bot
+            /root/update-bot
+            ;;
+        5|05) checking_sc; func_schedule_backup ;;
+        0|00) clear; menu-x ;;
+        *) echo -e "\n${RED}Invalid Option!${NC}"; sleep 1 ;;
+    esac
+done

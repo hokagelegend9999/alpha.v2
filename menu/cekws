@@ -1,125 +1,157 @@
 #!/bin/bash
-# Script Modifikasi: Fix Path & Gradient Colors
-
-# --- Cek & Install Lolcat untuk Gradasi ---
-if ! command -v lolcat &> /dev/null; then
-    echo "Menginstall modul warna..."
-    apt-get install ruby -y &> /dev/null
-    gem install lolcat &> /dev/null
-fi
-
-# --- Definisi Warna Solid ---
-# Kita gunakan warna solid untuk data agar mudah dibaca
-NC='\e[0m'
-CYAN='\033[0;36m'
-WHITE='\033[0;37m'
-GOLD='\033[0;33m'
+# --- DEFINISI WARNA ---
+y='\033[1;33m' 
+z='\033[96m'   
+NC='\033[0m'   
 GREEN='\033[0;32m'
 RED='\033[0;31m'
+PURPLE='\033[1;35m' 
+BLINK='\033[5m'     
 
-clear
+print_yellow() { echo -e "${y}$1${NC}"; }
 
-# --- Fungsi Konversi Byte ---
+print_row() {
+    local label="$1"
+    local val_text="$2"
+    local val_clean=$(echo -e "$val_text" | sed "s/\x1b\[[0-9;]*m//g")
+    local len_val=${#val_clean}
+    local max_space=29 
+    local pad_len=$(( max_space - len_val ))
+    if [[ $pad_len -lt 0 ]]; then pad_len=0; fi
+    local padding=""
+    for ((i=0; i<pad_len; i++)); do padding+=" "; done
+    echo -e " ${y}│${NC} ${y}$(printf "%-13s" "$label")${NC} : ${val_text}${padding}${y}│${NC}"
+}
+
 function con() {
     local -i bytes=$1;
-    if [[ $bytes -lt 1024 ]]; then
-        echo "${bytes}B"
-    elif [[ $bytes -lt 1048576 ]]; then
-        echo "$(( (bytes + 1023)/1024 ))KB"
-    elif [[ $bytes -lt 1073741824 ]]; then
-        echo "$(( (bytes + 1048575)/1048576 ))MB"
-    else
-        echo "$(( (bytes + 1073741823)/1073741824 ))GB"
+    if [[ $bytes -lt 1024 ]]; then echo "${bytes}B"
+    elif [[ $bytes -lt 1048576 ]]; then echo "$(( (bytes + 1023)/1024 ))KB"
+    elif [[ $bytes -lt 1073741824 ]]; then echo "$(( (bytes + 1048575)/1048576 ))MB"
+    else echo "$(( (bytes + 1073741823)/1073741824 ))GB"
     fi
 }
 
-echo -n > /tmp/other.txt
-# Ambil data user
-data=( `cat /etc/xray/config.json | grep '###' | cut -d ' ' -f 2 | sort | uniq`);
+clear
 
-# --- Header Bergradasi ---
-echo -e "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | lolcat
-echo -e "          MONITOR VMESS USER UTAMA        " | lolcat
-echo -e "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | lolcat
+# Mengambil data unik, mengabaikan baris jika namanya kosong
+data=($(awk '/^### / {if ($2 != "") print $2}' /etc/xray/config.json | sort -u))
 
-for akun in "${data[@]}"
-do
-    if [[ -z "$akun" ]]; then
-        akun="tidakada"
+declare -A user_ip_count
+declare -A user_lastlogin
+declare -A exp_dates
+
+# Mencegah error "bad array subscript" dengan memastikan $user tidak kosong
+while read -r _ user exp; do 
+    if [[ -n "$user" ]]; then
+        exp_dates["$user"]="$exp"
     fi
-    
-    echo -n > /tmp/ipvmess.txt
-    data2=( `cat /var/log/xray/access.log | tail -n 500 | cut -d " " -f 3 | sed 's/tcp://g' | cut -d ":" -f 1 | sort | uniq`);
-    
-    for ip in "${data2[@]}"
-    do
-        jum=$(cat /var/log/xray/access.log | grep -w "$akun" | tail -n 500 | cut -d " " -f 3 | sed 's/tcp://g' | cut -d ":" -f 1 | grep -w "$ip" | sort | uniq)
-        if [[ "$jum" = "$ip" ]]; then
-            echo "$jum" >> /tmp/ipvmess.txt
-        else
-            echo "$ip" >> /tmp/other.txt
+done < <(grep "^### " /etc/xray/config.json)
+
+if [[ -f /var/log/xray/access.log ]]; then
+    while read -r user count last_time; do
+        if [[ -n "$user" ]]; then
+            user_ip_count["$user"]=$count
+            user_lastlogin["$user"]=$last_time
         fi
-        jum2=$(cat /tmp/ipvmess.txt)
-        sed -i "/$jum2/d" /tmp/other.txt > /dev/null 2>&1
-    done
-    
-    jum=$(cat /tmp/ipvmess.txt)
-    if [[ -z "$jum" ]]; then
-        echo > /dev/null
+    done < <(tail -n 10000 /var/log/xray/access.log | awk '
+    /email: / {
+        time=$2; sub(/\..*/, "", time);
+        ip=$3; gsub(/tcp:/, "", ip); sub(/:.*/, "", ip);
+        user=$NF; gsub(/]/, "", user);
+        if (user != "") {
+            if (!seen[user, ip]++) { ip_count[user]++; }
+            last_time[user]=time;
+        }
+    } END { for (u in ip_count) print u, ip_count[u], last_time[u] }')
+fi
+
+declare -A user_down
+declare -A user_up
+eval $(xray api stats --server=127.0.0.1:10000 2>/dev/null | awk '
+/"name":/ { name=$0; gsub(/.*"name": "/, "", name); gsub(/".*/, "", name) }
+/"value":/ { val=$0; gsub(/.*"value": /, "", val); gsub(/[, \r\n].*/, "", val);
+    if (name ~ /downlink/) { split(name, a, ">>>"); print "user_down[\"" a[2] "\"]=" val }
+    if (name ~ /uplink/) { split(name, a, ">>>"); print "user_up[\"" a[2] "\"]=" val }
+}')
+
+today_sec=$(date -d "$(date +%Y-%m-%d)" +%s)
+
+echo -e ""
+print_yellow " ════════════════════════════════════════════════"
+echo -e "            ${PURPLE}❖ MONITOR VMESS USER UTAMA ❖${NC}"
+print_yellow "            ════════════════════════════"
+echo -e ""
+
+total_active=0
+
+for akun in "${data[@]}"; do
+    [[ -z "$akun" ]] && continue
+    ((total_active++))
+
+    ip_count=${user_ip_count["$akun"]:-0}
+    if [[ "$ip_count" -gt 0 ]]; then
+        lastlogin="${y}${user_lastlogin["$akun"]}${NC} ${GREEN}[Online]${NC}"
     else
-        # --- LOGIC FIX (Path Sinkron dengan addws) ---
-        
-        # 1. Cek Limit IP (/etc/kyt/limit/vmess/ip)
-        if [[ -e /etc/kyt/limit/vmess/ip/${akun} ]]; then
-            iplimit=$(cat /etc/kyt/limit/vmess/ip/${akun})
-        else
-            iplimit="Unlimited"
-        fi
-
-        # Hitung Login IP saat ini
-        jum2=$(cat /tmp/ipvmess.txt | wc -l)
-        # Warna peringatan jika login melebihi limit
-        if [[ "$iplimit" != "Unlimited" && "$jum2" -gt "$iplimit" ]]; then
-            status_ip="${RED}${jum2}/${iplimit} (OVER)${NC}"
-        else
-            status_ip="${GREEN}${jum2}${NC} / ${GREEN}${iplimit}${NC}"
-        fi
-
-        # 2. Cek Limit Quota
-        if [[ -e /etc/vmess/${akun} ]]; then
-            byte=$(cat /etc/vmess/${akun})
-            lim=$(con ${byte})
-        else
-            lim="Unlimited"
-        fi
-
-        # 3. Cek Usage Quota
-        if [[ -e /etc/limit/vmess/${akun} ]]; then
-            wey=$(cat /etc/limit/vmess/${akun})
-            gb=$(con ${wey})
-        else
-            gb="0B"
-        fi
-
-        lastlogin=$(cat /var/log/xray/access.log | grep -w "$akun" | tail -n 500 | cut -d " " -f 2 | tail -1)
-        
-        # --- TAMPILAN KEREN BERGRADASI ---
-        # Bingkai atas dipipe ke lolcat
-        echo -e " ╭──────────────────────────────────────╮" | lolcat
-        
-        # Isi data menggunakan printf dengan warna manual agar rapi
-        # Format: Label (Gold) : Value (White/Green)
-        printf " │ %-13s %-22s │\n" "$(echo -e "${GOLD}User${NC}")" "$(echo -e "${WHITE}${akun}${NC}")"
-        printf " │ %-13s %-22s │\n" "$(echo -e "${GOLD}Login Time${NC}")" "$(echo -e "${CYAN}${lastlogin}${NC}")"
-        printf " │ %-13s %-22s │\n" "$(echo -e "${GOLD}Usage${NC}")" "$(echo -e "${RED}${gb}${NC} / ${GREEN}${lim}${NC}")"
-        printf " │ %-13s %-22s │\n" "$(echo -e "${GOLD}IP Login${NC}")" "$(echo -e "${status_ip}")"
-        
-        # Bingkai bawah dipipe ke lolcat
-        echo -e " ╰──────────────────────────────────────╯" | lolcat
+        lastlogin="${RED}Offline${NC}"
     fi
-    rm -rf /tmp/ipvmess.txt
+
+    if [[ -f "/etc/kyt/limit/vmess/ip/${akun}" ]]; then iplimit=$(<"/etc/kyt/limit/vmess/ip/${akun}")
+    else iplimit="Unlimited"; fi
+
+    if [[ "$iplimit" != "Unlimited" && "$ip_count" -gt "$iplimit" ]]; then status_ip="${RED}${ip_count}/${iplimit} (OVER)${NC}"
+    elif [[ "$ip_count" -gt 0 ]]; then status_ip="${PURPLE}${ip_count}${NC} / ${z}${iplimit}${NC}"
+    else status_ip="${RED}${ip_count}${NC} / ${z}${iplimit}${NC}"; fi
+
+    if [[ -f "/etc/vmess/${akun}" ]]; then
+        limit_bytes=$(<"/etc/vmess/${akun}")
+        if [[ "$limit_bytes" -eq 0 || -z "$limit_bytes" ]]; then lim="${z}Unlimited${NC}"
+        else lim=$(con ${limit_bytes}); fi
+    else lim="${z}Unlimited${NC}"; fi
+
+    akumulasi_bulanan=0
+    if [[ -f "/etc/limit/vmess/${akun}" ]]; then akumulasi_bulanan=$(<"/etc/limit/vmess/${akun}"); fi
+
+    akumulasi_arsip=0
+    if ls /etc/limit/vmess/arsip/*/${akun} 1> /dev/null 2>&1; then
+        akumulasi_arsip=$(cat /etc/limit/vmess/arsip/*/${akun} | awk '{s+=$1} END {print s}')
+    fi
+
+    downlink=${user_down["$akun"]:-0}
+    uplink=${user_up["$akun"]:-0}
+
+    live_usage=$((downlink + uplink))
+    usage_bulanan=$((akumulasi_bulanan + live_usage))
+    usage_total=$((akumulasi_arsip + usage_bulanan))
+
+    str_live=$(con ${live_usage})
+    str_bulanan=$(con ${usage_bulanan})
+    str_total=$(con ${usage_total})
+
+    exp_date=${exp_dates["$akun"]}
+    if [[ -f "/etc/limit/vmess/${akun}" ]]; then created_date=$(date -r "/etc/limit/vmess/${akun}" "+%Y-%m-%d")
+    else created_date="Unknown"; fi
+
+    if [[ $exp_date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+        d1=$(date -d "$exp_date" +%s)
+        sisa_hari=$(( (d1 - today_sec) / 86400 ))
+        if [[ "$sisa_hari" -lt 0 ]]; then exp_display="${exp_date} ${RED}(Habis)${NC}"
+        else exp_display="${exp_date} ${GREEN}(${sisa_hari} Hari)${NC}"; fi
+    else exp_display="${z}Unlimited${NC}"; fi
+
+    echo -e " ${y}╭══════════════════════════════════════════════╮${NC}"
+    print_row "User" "$akun"
+    print_row "Dibuat" "$created_date"
+    print_row "Expired" "$exp_display"
+    print_row "Jam Login" "$lastlogin"
+    print_row "Usage (Live)" "${GREEN}${str_live}${NC}"
+    print_row "Usage (Bulan)" "${PURPLE}${str_bulanan}${NC} / ${lim}"
+    print_row "Usage (Total)" "${y}${str_total}${NC}"
+    print_row "IP Login" "$status_ip"
+    echo -e " ${y}╰══════════════════════════════════════════════╯${NC}"
 done
-rm -rf /tmp/other.txt
-echo ""
-echo -e "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | lolcat
-echo ""
+
+if [[ $total_active -eq 0 ]]; then echo -e " ${RED}        Tidak ada user VMESS yang terdaftar.${NC}"; fi
+echo -e ""
+print_yellow " ════════════════════════════════════════════════"
+echo -e ""

@@ -1,82 +1,181 @@
 #!/bin/bash
-red='\e[1;31m'
-green='\e[0;32m'
-NC='\e[0m'
-green() { echo -e "\\033[32;1m${*}\\033[0m"; }
-red() { echo -e "\\033[31;1m${*}\\033[0m"; }
+
+# Definisi Warna
+y='\033[1;33m' #yellow
+CYAN="\033[96m"
+RED='\033[0;31m'
+NC='\033[0m'
+green='\033[0;32m'
+purple="\033[1;95m"
+Blue="\033[0;34m"
+
+# Konfigurasi Target File (VLESS)
+GREP_PATTERN="^#&"
+CONFIG_FILE="/etc/xray/config.json"
+
+# Fungsi Warna Gradasi Premium
+print_gradient() {
+    local text="$1"
+    awk -v text="$text" 'BEGIN {
+        len = length(text);
+        # Emas -> Biru -> Ungu
+        r_start=255; g_start=215; b_start=0;
+        r_mid=0;     g_mid=128;   b_mid=255;
+        r_end=138;   g_end=43;    b_end=226;
+        for (i=0; i<len; i++) {
+            ratio = i / (len-1);
+            if (ratio <= 0.5) {
+                f = ratio * 2;
+                r = int(r_start + (r_mid - r_start) * f);
+                g = int(g_start + (g_mid - g_start) * f);
+                b = int(b_start + (b_mid - b_start) * f);
+            } else {
+                f = (ratio - 0.5) * 2;
+                r = int(r_mid + (r_end - r_mid) * f);
+                g = int(g_mid + (g_end - g_mid) * f);
+                b = int(b_mid + (b_end - b_mid) * f);
+            }
+            printf "\033[38;2;%d;%d;%dm%s", r, g, b, substr(text, i+1, 1);
+        }
+        printf "\033[0m\n";
+    }'
+}
+
 clear
+echo -e ""
+print_gradient "══════════════════════════════════════════════════════════"
+echo -e "              ${CYAN}🔄 RENEW ACCOUNT VLESS 🔄${NC}               "
+print_gradient "══════════════════════════════════════════════════════════"
+echo -e " ${purple}NO${NC} ${y}│${NC} ${CYAN}USERNAME${NC}       ${y}│${NC} ${green}EXP DATE${NC}        ${y}│${NC} ${RED}STATUS${NC}"
+print_gradient "══════════════════════════════════════════════════════════"
 
-NUMBER_OF_CLIENTS=$(grep -c -E "^#& " "/etc/xray/config.json")
-	if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
-		clear
-        echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-        echo -e "            Renew Vless          \E[0m"
-        echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-		echo ""
-		echo "You have no existing clients!"
-		echo ""
-		echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-        echo ""
-        read -n 1 -s -r -p "Press any key to back on menu"
-        menu
-	fi
+declare -a user_list
+i=1
+now_sec=$(date -d "$(date +%Y-%m-%d)" +%s)
 
-	clear
-	echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo -e "            Renew Vless         \E[0m"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+# Membaca file xray untuk memfilter user VLESS
+mapfile -t all_users < <(grep -E "$GREP_PATTERN " "$CONFIG_FILE" | cut -d ' ' -f 2 | sort | uniq)
+
+if [[ ${#all_users[@]} -eq 0 ]]; then
+    echo -e "                 ${RED}❌ NO CLIENT DATA ❌${NC}                 "
+    print_gradient "══════════════════════════════════════════════════════════"
     echo ""
-  	grep -E "^#& " "/etc/xray/config.json" | cut -d ' ' -f 2-3 | column -t | sort | uniq
-    echo ""
-    red "tap enter to go back"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-	read -rp "Input Username : " user
-    if [ -z $user ]; then
+    read -n 1 -s -r -p " Press any key to back on menu..."
     menu
+    exit
+fi
+
+for user in "${all_users[@]}"; do
+    exp=$(grep -wE "$GREP_PATTERN $user" "$CONFIG_FILE" | cut -d ' ' -f 3 | sort | uniq)
+    exp_sec=$(date -d "$exp" +%s 2>/dev/null)
+    diff=$(( (exp_sec - now_sec) / 86400 ))
+    
+    # Format padding manual agar kolom sejajar sempurna
+    pad_no=$(printf "%02d" $i)
+    pad_akun=$(printf "%-14s" "$user")
+    pad_exp=$(printf "%-15s" "$exp")
+    
+    if [[ $diff -ge 1 ]]; then
+        stat_print="${green}${diff} Days ${NC}"
+    elif [[ $diff -eq 0 ]]; then
+        stat_print="${y}Today    ${NC}"
     else
-    rm -f /etc/kyt/limit/vless/ip/${user}
-    rm -f /etc/vless/$user
-    read -p "Expired (days): " masaaktif
-    read -p "Limit User (GB): " Quota
-    read -p "Limit User (IP): " iplim
-    exp=$(grep -wE "^#& $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-    mkdir -p /etc/kyt/limit/vless/ip
-echo ${iplim} >> /etc/kyt/limit/vless/ip/${user}
-if [ ! -e /etc/vless/ ]; then
-  mkdir -p /etc/vless/
-fi
-
-if [ -z ${Quota} ]; then
-  Quota="0"
-fi
-
-c=$(echo "${Quota}" | sed 's/[^0-9]*//g')
-d=$((${c} * 1024 * 1024 * 1024))
-
-if [[ ${c} != "0" ]]; then
-  echo "${d}" >/etc/vless/${user}
-fi
-    now=$(date +%Y-%m-%d)
-    d1=$(date -d "$exp" +%s)
-    d2=$(date -d "$now" +%s)
-    exp2=$(( (d1 - d2) / 86400 ))
-    exp3=$(($exp2 + $masaaktif))
-    exp4=`date -d "$exp3 days" +"%Y-%m-%d"`
-    sed -i "/#& $user/c\#& $user $exp4" /etc/xray/config.json
-    sed -i "/#& $user/c\#& $user $exp4" /root/akun/vless/.vless.conf
-    systemctl restart xray > /dev/null 2>&1
-    clear
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo " VLESS Account Was Successfully Renewed"
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
-    echo " Client Name : $user"
-    echo " Expired On  : $exp4"
-    echo " User Quota  : $Quota"
-    echo " User Limit IP: $iplim"
-    echo ""
-    echo -e "\033[0;33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
-    read -n 1 -s -r -p "Press any key to back on menu"
-    menu
+        stat_print="${RED}Expired  ${NC}"
     fi
+    
+    # Simpan nama user ke array
+    user_list[$i]=$user
+    
+    # Cetak baris tabel
+    echo -e " ${CYAN}[$pad_no]${NC} ${y}│${NC} $y$pad_akun$NC ${y}│${NC} $green$pad_exp$NC ${y}│${NC} $stat_print"
+    ((i++))
+done
+
+print_gradient "══════════════════════════════════════════════════════════"
+echo -e ""
+read -p " $(echo -e " ${CYAN}Pilih Nomor atau ketik Username : ${NC}")" input_user
+
+# Logika Pemilihan
+if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ -n "${user_list[$input_user]}" ]]; then
+    User=${user_list[$input_user]}
+else
+    User=$input_user
+fi
+
+# Cek apakah User ada di dalam sistem Xray
+if grep -qws "$GREP_PATTERN $User" "$CONFIG_FILE"; then
+    
+    read -p " $(echo -e " ${y}Jumlah Hari Perpanjang          : ${NC}")" Days
+    if [[ ! "$Days" =~ ^[0-9]+$ ]]; then
+        echo -e "\n ${RED}[ ERROR ] Masukkan angka jumlah hari yang valid!${NC}"
+        sleep 2; menu; exit
+    fi
+
+    read -p " $(echo -e " ${y}Limit Quota (GB) [0 = Unli]     : ${NC}")" Quota
+    if [ -z "$Quota" ]; then Quota="0"; fi
+
+    read -p " $(echo -e " ${y}Limit IP Address [0 = Unli]     : ${NC}")" iplim
+    if [ -z "$iplim" ]; then iplim="0"; fi
+
+    # Logika Akumulasi Hari
+    Exp_Old=$(grep -wE "$GREP_PATTERN $User" "$CONFIG_FILE" | cut -d ' ' -f 3 | sort | uniq)
+    Exp_Old_Sec=$(date -d "$Exp_Old" +%s 2>/dev/null)
+    
+    if [[ -n "$Exp_Old_Sec" && $Exp_Old_Sec -gt $now_sec ]]; then
+        Expire_On=$((Exp_Old_Sec + (Days * 86400)))
+    else
+        Expire_On=$((now_sec + (Days * 86400)))
+    fi
+
+    Total_Days=$(( (Expire_On - now_sec) / 86400 ))
+    exp_new=$(date -d "@$Expire_On" +%Y-%m-%d)
+    Expiration_Display=$(date -d "@$Expire_On" '+%d %b %Y')
+
+    # PROSES UPDATE SISTEM VLESS
+    rm -f /etc/kyt/limit/vless/ip/${User}
+    rm -f /etc/vless/$User
+
+    mkdir -p /etc/kyt/limit/vless/ip
+    echo ${iplim} >> /etc/kyt/limit/vless/ip/${User}
+
+    if [ ! -e /etc/vless/ ]; then mkdir -p /etc/vless/; fi
+    c=$(echo "${Quota}" | sed 's/[^0-9]*//g')
+    d=$((${c} * 1024 * 1024 * 1024))
+    if [[ ${c} != "0" ]]; then
+        echo "${d}" >/etc/vless/${User}
+    fi
+
+    # Update format tanggal di config xray
+    sed -i "/^#& $User/c\#& $User $exp_new" "$CONFIG_FILE"
+    sed -i "/^#& $User/c\#& $User $exp_new" /root/akun/vless/.vless.conf 2>/dev/null
+    systemctl restart xray > /dev/null 2>&1
+
+    # TAMPILAN SUKSES
+    clear
+    echo -e ""
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e "               ${green}✅ SUCCESS RENEW ACCOUNT ✅${NC}                "
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e " $NC${CYAN}👤${NC} $y Username    $Blue=$NC $User"
+    echo -e " $NC${purple}➕${NC} $y Days Added  $Blue=$NC $Days Days"
+    echo -e " $NC${green}⏳${NC} $y Expires On  $Blue=$NC $Expiration_Display"
+    echo -e " $NC${RED}📈${NC} $y Total Days  $Blue=$NC $Total_Days Days"
+    echo -e " $NC${y}📦${NC} $y Limit Quota $Blue=$NC $Quota GB"
+    echo -e " $NC${CYAN}📱${NC} $y Limit IP    $Blue=$NC $iplim Device"
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to back on menu..."
+    menu
+
+else
+    clear
+    echo -e ""
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e "                 ${RED}❌ USERNAME NOT FOUND ❌${NC}                 "
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e "  User ${y}$input_user${NC} tidak ditemukan di sistem VLESS!"
+    print_gradient "══════════════════════════════════════════════════════════"
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to back on menu..."
+    menu
+fi

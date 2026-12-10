@@ -1,65 +1,182 @@
 #!/bin/bash
-dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
-biji=`date +"%Y-%m-%d" -d "$dateFromServer"`
-# Color
-RED='\033[0;31m'
+# ==========================================
+#   PREMIUM DELETE TROJAN (WITH ARCHIVE)
+# ==========================================
+
 NC='\033[0m'
-GREEN='\033[0;32m'
-ORANGE='\033[0;33m'
-BLUE='\033[0;34m'
-PURPLE='\033[0;35m'
-CYAN='\033[0;36m'
-LIGHT='\033[0;37m'
-red='\e[1;31m'
-green='\e[0;32m'
-NC='\e[0m'
-red='\e[1;31m'
-green='\e[0;32m'
-NC='\e[0m'
-green() { echo -e "\\033[32;1m${*}\\033[0m"; }
-red() { echo -e "\\033[31;1m${*}\\033[0m"; }
-clear
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+YELLOW='\033[1;33m'
+WHITE='\033[1;37m'
+PURPLE='\033[1;95m'
 
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
 
-NUMBER_OF_CLIENTS=$(grep -c -E "^#! " "/etc/xray/config.json")
-	if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
-		echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-        echo -e "         Hapus Akun Trojan             "
-        echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-		echo ""
-		echo "Anda Tidak Memiliki Member Trojan"
-		echo ""
-		echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-		read -n 1 -s -r -p "Press any key to back"
-        m-trojan
-	fi
+# --- SYSTEM CHECK ---
+GREP_PATTERN="^#!"
+CONFIG_FILE="/etc/xray/config.json"
+BACKUP_FILE="/etc/xray/trojan_backup" # <-- File Backup
+dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+biji=$(date +"%Y-%m-%d" -d "$dateFromServer")
 
-	clear
-	echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo -e "          Hapus Akun Trojan            "
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo "  User       Expired  " 
-	echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-	grep -E "^#! " "/etc/xray/config.json" | cut -d ' ' -f 2-3 | column -t | sort | uniq
-    echo ""
-    red "tap enter to go back"
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-	read -rp "Ketik Usernamenya : " user
-    if [ -z $user ]; then
-    m-trojan
-    else
-    exp=$(grep -wE "^#! $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-    sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
-    sed -i "/### $user $exp/,/^},{/d" /etc/trojan/.trojan.db
-    rm -rf /etc/trojan/$user
-    rm -rf /etc/hokage/limit/trojan/ip/$user
-    systemctl restart xray > /dev/null 2>&1
+# ==========================================
+#   LOOPING UTAMA
+# ==========================================
+while true; do
     clear
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo "  Akun Trojan Berhasil Di Hapus         "
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo " Client Name : $user"
-    echo " Expired On  : $exp"
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-    echo ""
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "           ${PURPLE}DELETE TROJAN ACCOUNT${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+
+    # --- 1. AMBIL DATA USER KE ARRAY ---
+    # Mengambil user berdasarkan pattern #!
+    mapfile -t user_list < <(grep -E "$GREP_PATTERN " "$CONFIG_FILE" | cut -d ' ' -f 2 | sort | uniq)
+    total_client=${#user_list[@]}
+
+    # --- CEK JIKA KOSONG ---
+    if [[ ${total_client} == '0' ]]; then
+        echo -e "  ${RED}Tidak ada data klien Trojan yang aktif!${NC}"
+        echo -e ""
+        print_yellow "══════════════════════════════════════════════════"
+        echo -e ""
+        read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+        m-trojan
+        break
     fi
+
+    # --- 2. TAMPILKAN LIST USER ---
+    echo -e "  ${WHITE}Daftar Klien Trojan Aktif:${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    # Header Kolom
+    printf "  ${CYAN}%-4s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} ${GREEN}%-15s${NC}\n" "NO" "USERNAME" "EXPIRED" "STATUS"
+    print_yellow "──────────────────────────────────────────────────"
+
+    no=1
+    now_sec=$(date -d "$(date +%Y-%m-%d)" +%s)
+
+    for user in "${user_list[@]}"; do
+        # Ambil tanggal expired
+        exp=$(grep -wE "$GREP_PATTERN $user" "$CONFIG_FILE" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+        
+        # --- LOGIKA HITUNG HARI (STATUS) ---
+        if [[ -n "$exp" ]]; then
+            exp_sec=$(date -d "$exp" +%s 2>/dev/null)
+            if [[ -n "$exp_sec" ]]; then
+                diff=$(( (exp_sec - now_sec) / 86400 ))
+                
+                if [[ $diff -ge 1 ]]; then
+                    sts_color="${GREEN}"
+                    sts_text="${diff} Hari"
+                elif [[ $diff -eq 0 ]]; then
+                    sts_color="${YELLOW}"
+                    sts_text="Hari Ini"
+                else
+                    sts_color="${RED}"
+                    sts_text="Expired"
+                fi
+            else
+                sts_color="${RED}"
+                sts_text="Error Date"
+            fi
+        else
+            sts_color="${RED}"
+            sts_text="Unknown"
+        fi
+
+        # Print Baris Tabel
+        printf "  ${CYAN}%-4s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} ${sts_color}%-15s${NC}\n" "$no)" "${user:0:15}" "$exp" "$sts_text"
+        ((no++))
+    done
+    
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${RED}Ketik '0' atau ENTER kosong untuk Batal${NC}"
+    echo -e ""
+    
+    # --- 3. INPUT PILIHAN ---
+    read -rp "  Pilih User (Nomor/Nama) : " selection
+
+    # A. Validasi Input Kosong atau Batal
+    if [[ -z "$selection" || "$selection" == "0" ]]; then 
+        m-trojan
+        break 
+    fi
+
+    # C. Cek Input (Angka vs Nama)
+    if [[ $selection =~ ^[0-9]+$ ]]; then
+        if [[ $selection -ge 1 && $selection -le $total_client ]]; then
+            user="${user_list[$((selection-1))]}"
+        else
+            echo -e "\n  ${RED}[!] Error: Nomor di luar jangkauan!${NC}"
+            sleep 1; continue
+        fi
+    else
+        user="$selection"
+        if ! grep -qws "$GREP_PATTERN $user" "$CONFIG_FILE"; then
+            echo -e "\n  ${RED}[!] Error: Username tidak ditemukan!${NC}"
+            sleep 1; continue
+        fi
+    fi
+
+    # ==========================================
+    # 4. PROSES BACKUP & DELETE
+    # ==========================================
+    echo -e "\n  ${YELLOW}Memproses penghapusan user...${NC}"
+    
+    # --- A. BACKUP KE RECYCLE BIN ---
+    pass_trojan=$(grep -wE "^#! $user" -A 3 "$CONFIG_FILE" | grep "password" | awk -F '"' '{print $4}' | head -n 1)
+    
+    ARCHIVED="NO"
+    if [[ -n "$pass_trojan" ]]; then
+        if [[ ! -f "$BACKUP_FILE" ]]; then touch "$BACKUP_FILE"; fi
+        if ! grep -q "^$user " "$BACKUP_FILE"; then
+            echo "$user $pass_trojan" >> "$BACKUP_FILE"
+            ARCHIVED="YES"
+        else
+            ARCHIVED="ALREADY"
+        fi
+    fi
+
+    # --- B. DELETE DARI SYSTEM ---
+    exp=$(grep -wE "$GREP_PATTERN $user" "$CONFIG_FILE" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+    user_safe=$(echo "$user" | sed 's/\//\\\//g')
+
+    sed -i "/^#! $user_safe $exp/,/^},{/d" /etc/xray/config.json
+    sed -i "/^#! $user_safe $exp/,/^},{/d" /etc/trojan/.trojan.db 2>/dev/null
+    
+    # Hapus File Tambahan
+    rm -rf /etc/trojan/$user
+    rm -rf /etc/kyt/limit/trojan/ip/$user
+    
+    # Restart Service
+    systemctl restart xray > /dev/null 2>&1
+
+    # --- 5. TAMPILAN SUKSES ---
+    clear
+    echo -e ""
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "           ${PURPLE}DELETE TROJAN SUCCESS${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "  ${CYAN}Client Name${NC}  : ${RED}$user${NC}"
+    echo -e "  ${CYAN}Expired On${NC}   : ${YELLOW}$exp${NC}"
+    echo -e "  ${CYAN}Deleted On${NC}   : ${WHITE}$biji${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+
+    # Info Backup
+    if [[ "$ARCHIVED" == "YES" ]]; then
+        echo -e "  ${CYAN}Recycle Bin${NC}  : ${GREEN}SAVED (Tersimpan di Backup)${NC}"
+    elif [[ "$ARCHIVED" == "ALREADY" ]]; then
+        echo -e "  ${CYAN}Recycle Bin${NC}  : ${YELLOW}Already Archived${NC}"
+    else
+        echo -e "  ${CYAN}Recycle Bin${NC}  : ${RED}Failed to Save${NC}"
+    fi
+
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e ""
+    read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali ke daftar..."
+    # Script akan mengulang (refresh list)
+done

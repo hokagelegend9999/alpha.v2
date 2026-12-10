@@ -1,78 +1,128 @@
 #!/bin/bash
-# HOKAGE
-# ==========================================
-# Color
-RED='\033[0;31m'
-NC='\033[0m'
-GREEN='\033[0;32m'
-ORANGE='\033[0;33m'
-BLUE='\033[0;34m'
-PURPLE='\033[0;35m'
-CYAN='\033[0;36m'
-LIGHT='\033[0;37m'
-# ==========================================
-# Getting
-MYIP=$(wget -qO- ipinfo.io/ip);
-clear
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e "             List Member SSH                  "
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"      
-echo "USERNAME          EXP DATE          STATUS"
-echo -e "${RED}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-while read expired
-do
-AKUN="$(echo $expired | cut -d: -f1)"
-ID="$(echo $expired | grep -v nobody | cut -d: -f3)"
-exp="$(chage -l $AKUN | grep "Account expires" | awk -F": " '{print $2}')"
-status="$(passwd -S $AKUN | awk '{print $2}' )"
-if [[ $ID -ge 1000 ]]; then
-if [[ "$status" = "L" ]]; then
-printf "%-17s %2s %-17s %2s \n" "$AKUN" "$exp     " "LOCKED"
-else
-printf "%-17s %2s %-17s %2s \n" "$AKUN" "$exp     " "UNLOCKED"
-fi
-fi
-done < /etc/passwd
-echo -e "${RED}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e "           Masukan Usernamenya              "
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"  
-read -p "Username : " User
-egrep "^$User" /etc/passwd >/dev/null
-if [ $? -eq 0 ]; then
-read -p "Day Extend : " Days
-Today=`date +%s`
-Days_Detailed=$(( $Days * 86400 ))
-Expire_On=$(($Today + $Days_Detailed))
-Expiration=$(date -u --date="1970-01-01 $Expire_On sec GMT" +%Y/%m/%d)
-Expiration_Display=$(date -u --date="1970-01-01 $Expire_On sec GMT" '+%d %b %Y')
-passwd -u $User
-usermod -e  $Expiration $User
-egrep "^$User" /etc/passwd >/dev/null
-echo -e "$Pass\n$Pass\n"|passwd $User &> /dev/null
-clear
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e "        Perpanjang Masa Aktif SSH             "
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"  
-echo -e ""
-echo -e " Username   : $User"
-echo -e " Days Added : $Days Days"
-echo -e " Expires on :  $Expiration_Display"
-echo -e ""
-echo -e "${ORANGE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e ""
-read -n 1 -s -r -p "Press any key to back"
-menu
 
-else
+# Definisi Warna (Solid & Ringan)
+YELLOW='\033[1;33m'
+CYAN='\033[96m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+PURPLE='\033[1;95m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
 clear
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e "        Perpanjang Masa Aktif SSH             "
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"  
 echo -e ""
-echo -e "   Username Tidak Ditemukan      "
+echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+echo -e "                 ${CYAN}RENEW ACCOUNT SSH & OVPN${NC}                "
+echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+printf " ${PURPLE}%-4s${NC} ${YELLOW}│${NC} ${CYAN}%-15s${NC} ${YELLOW}│${NC} ${GREEN}%-14s${NC} ${YELLOW}│${NC} ${RED}%-10s${NC}\n" "NO" "USERNAME" "EXP DATE" "SISA HARI"
+echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+
+# Deklarasi Array untuk menyimpan daftar user
+declare -a user_list
+i=1
+Today=$(date -d "$(date +%Y-%m-%d)" +%s)
+
+# Membaca file passwd dan memfilter user SSH (UID >= 1000)
+while IFS=: read -r AKUN pass uid gid info home shell; do
+    if [[ $uid -ge 1000 ]] && [[ "$AKUN" != "nobody" ]] && [[ "$AKUN" != "root" ]]; then
+        exp="$(chage -l "$AKUN" | grep "Account expires" | awk -F": " '{print $2}')"
+        
+        # Format tanggal dan Hitung Sisa Hari
+        if [[ "$exp" != "never" && -n "$exp" ]]; then
+            exp_formatted=$(date -d "$exp" +"%b %d, %Y" 2>/dev/null || echo "$exp")
+            exp_sec=$(date -d "$exp" +%s 2>/dev/null)
+            
+            if [[ -n "$exp_sec" ]]; then
+                diff=$(( (exp_sec - Today) / 86400 ))
+                if [[ $diff -lt 0 ]]; then
+                    stat_print="${RED}Expired${NC}"
+                else
+                    stat_print="${GREEN}${diff} Hari${NC}"
+                fi
+            else
+                stat_print="${YELLOW}Unknown${NC}"
+            fi
+        else
+            exp_formatted="Unlimited"
+            stat_print="${GREEN}Unlimited${NC}"
+        fi
+        
+        # Simpan nama user ke dalam array pada index ke-$i
+        user_list[$i]=$AKUN
+        
+        # Cetak baris tabel dengan padding presisi
+        printf " ${CYAN}[%02d]${NC} ${YELLOW}│${NC} ${YELLOW}%-15s${NC} ${YELLOW}│${NC} ${GREEN}%-14s${NC} ${YELLOW}│${NC} %-10b\n" "$i" "$AKUN" "$exp_formatted" "$stat_print"
+        ((i++))
+    fi
+done < /etc/passwd
+
+echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
 echo -e ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-echo -e ""
-read -n 1 -s -r -p "Press any key to back"
-menu
+read -p " $(echo -e " ${CYAN}Pilih Nomor atau ketik Username : ${NC}")" input_user
+
+# Logika Pemilihan: Cek apakah input berupa angka dan ada di dalam list nomor
+if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ -n "${user_list[$input_user]}" ]]; then
+    User=${user_list[$input_user]}
+else
+    User=$input_user # Jika bukan nomor yang valid, sistem menganggapnya input ketik manual
+fi
+
+# Verifikasi apakah User benar-benar ada di sistem (UID >= 1000)
+USER_ID=$(id -u "$User" 2>/dev/null)
+
+if [[ -n "$USER_ID" && "$USER_ID" -ge 1000 ]]; then
+    read -p " $(echo -e " ${YELLOW}Jumlah Hari Perpanjang          : ${NC}")" Days
+    
+    # Validasi input hari agar tidak error jika diisi huruf
+    if [[ ! "$Days" =~ ^[0-9]+$ ]]; then
+        echo -e "\n ${RED}[ ERROR ] Masukkan angka jumlah hari yang valid!${NC}"
+        sleep 2
+        menu
+        exit
+    fi
+
+    Exp_Old=$(chage -l "$User" | grep "Account expires" | awk -F": " '{print $2}')
+    Exp_Old_Sec=$(date -d "$Exp_Old" +%s 2>/dev/null)
+    
+    # LOGIKA BARU: Akumulasi Sisa Hari
+    # Jika akun masih aktif, perpanjang dari tanggal kedaluwarsa saat ini. Jika sudah kedaluwarsa, dari hari ini.
+    if [[ -n "$Exp_Old_Sec" && $Exp_Old_Sec -gt $Today ]]; then
+        Expire_On=$((Exp_Old_Sec + (Days * 86400)))
+    else
+        Expire_On=$((Today + (Days * 86400)))
+    fi
+
+    Total_Days=$(( (Expire_On - Today) / 86400 ))
+    
+    Expiration=$(date -d "@$Expire_On" +%Y/%m/%d)
+    Expiration_Display=$(date -d "@$Expire_On" '+%b %d, %Y')
+    
+    # Buka kunci (unlock) dan perbarui masa kedaluwarsa
+    passwd -u $User > /dev/null 2>&1
+    usermod -e $Expiration $User
+    
+    clear
+    echo -e ""
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${GREEN}SUCCESS RENEW ACCOUNT${NC}                  "
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e " ${CYAN}👤${NC} ${YELLOW}Username    ${BLUE}=${NC} $User"
+    echo -e " ${PURPLE}➕${NC} ${YELLOW}Days Added  ${BLUE}=${NC} $Days Days"
+    echo -e " ${GREEN}⏳${NC} ${YELLOW}Expires On  ${BLUE}=${NC} $Expiration_Display"
+    echo -e " ${RED}📈${NC} ${YELLOW}Total Days  ${BLUE}=${NC} $Total_Days Days"
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to back on menu..."
+    menu
+else
+    clear
+    echo -e ""
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e "                  ${RED}❌ USERNAME NOT FOUND ❌${NC}                  "
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e "  User ${YELLOW}$input_user${NC} tidak ditemukan atau bukan akun valid!"
+    echo -e "${YELLOW}═════════════════════════════════════════════════════════════${NC}"
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to back on menu..."
+    menu
 fi

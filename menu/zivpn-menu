@@ -1,130 +1,260 @@
 #!/bin/bash
-# ======================================================
-#   HOKAGE LEGEND ZIVPN MANAGER (SAFE MODE - NO AUTO DELETE)
-# ======================================================
+# ==========================================
+#   ZIVPN MENU UTILITY (Ultimate Monitor)
+#   Fitur: CRUD, Sync, Advanced Monitor View
+# ==========================================
 
-y='\033[1;33m'; z='\033[96m'; NC='\033[0m'; GREEN='\033[0;32m'
-RED='\033[0;31m'; PURPLE='\033[1;35m'; BLINK='\033[5m'
+# --- KONFIGURASI WARNA & BACKGROUND ---
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+WHITE='\033[1;37m'
+BOLD='\033[1m'
+COLOR_BORDER='\033[38;5;93m'
+BG_MAIN='\033[48;5;88m'
+y='\033[1;33m' #yellow
+
+print_yellow() {
+    echo -e "${y}$1${NC}"
+}
+
 CONFIG_FILE="/etc/zivpn/config.json"
-USER_DB="/etc/zivpn/user-db.json"
-SERVICE_NAME="zivpn.service"
-BACKUP_DIR="/root/backup/zivpn"
+DB_FILE="/etc/ssh/.ssh.db"
 
-print_gradient() {
-    echo -e "$1" 
-}
-print_row() {
-    local label="$1"; local val_text="$2"
-    local val_clean=$(echo -e "$val_text" | sed "s/\x1b\[[0-9;]*m//g")
-    local len_val=${#val_clean}; local max_space=30
-    local pad_len=$(( max_space - len_val ))
-    if [[ $pad_len -lt 0 ]]; then pad_len=0; fi
-    local padding=""; for ((i=0; i<pad_len; i++)); do padding+=" "; done
-    echo -e " ${z}│${NC} ${y}$(printf "%-12s" "$label")${NC} : ${val_text}${padding}${z}│${NC}"
-}
-function restart_service() { systemctl restart "$SERVICE_NAME"; }
-function remove_user_data() {
-    local user=$1
-    jq --arg u "$user" '.auth.config -= [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
-    jq --arg u "$user" 'del(.[$u])' "$USER_DB" > "${USER_DB}.tmp" && mv "${USER_DB}.tmp" "$USER_DB"
-    userdel -f "$user" &>/dev/null
-    rm -f /etc/kyt/limit/ssh/ip/$user
-}
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo -e "${RED}Error: ZiVPN belum terinstall atau file config hilang!${NC}"
+    exit 1
+fi
 
-function list_users() {
-    clear
-    echo -e "\033[1;36m================================================\033[0m"
-    echo -e "           MONITOR USER (AMAN - NO DELETE)      "
-    echo -e "\033[1;36m================================================\033[0m"
-    users=($(jq -r '.auth.config[]' "$CONFIG_FILE"))
-    today_sec=$(date +%s); total_active=0
-    for user in "${users[@]}"; do
-        if [[ "$user" == "zi" || -z "$user" ]]; then continue; fi
-        ((total_active++))
-        exp=$(jq -r --arg u "$user" '.[$u].exp // "Unknown"' "$USER_DB")
-        quota=$(jq -r --arg u "$user" '.[$u].quota // "Unlimited"' "$USER_DB")
-        if [[ "$exp" != "Unknown" ]]; then
-            exp_sec=$(date -d "$exp" +%s 2>/dev/null)
-            d1=$(date -d "$exp" +%s); d2=$(date -d "$(date +%Y-%m-%d)" +%s)
-            sisa_hari=$(( (d1 - d2) / 86400 ))
-            if [[ "$sisa_hari" -lt 0 ]]; then
-                validity="${RED}EXPIRED (${sisa_hari} Hari)${NC}" # Cuma tampil merah
-            else
-                validity="${GREEN}${sisa_hari} Hari${NC}"
-            fi
+# Info Server (Cache global)
+domain=$(cat /etc/xray/domain 2>/dev/null || echo "IP-Only")
+IP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+UDP_ZIVPN=$(grep -o '"listen": *"[^"]*"' /etc/zivpn/config.json 2>/dev/null | cut -d'"' -f4 | sed 's/://g' | sed 's/0.0.0.0//g' || echo "5667")
+PUB=$(cat /etc/slowdns/server.pub 2>/dev/null || echo "Not Set")
+NS=$(cat /etc/xray/dns 2>/dev/null || echo "Not Set")
+ISP=$(cat /root/.info/.isp 2>/dev/null || echo "Unknown")
+CITY=$(cat /root/.info/.city 2>/dev/null || echo "Unknown")
+
+clear
+print_yellow "════════════════════════════════════════════"
+echo -e "${GREEN}          ZIVPN USER MANAGEMENT          ${NC}"
+print_yellow "      ═════════════════════════════      "
+echo -e " [1] Tambah User ZiVPN"
+echo -e " [2] Hapus User ZiVPN"
+echo -e " [3] Edit Password User ZiVPN"
+echo -e " [4] Lihat Daftar User & Detail (Monitor)"
+echo -e " [5] Cek Koneksi IP Aktif ZiVPN"
+echo -e " [6] Sync Semua User SSH ke ZiVPN"
+echo -e " [x] Keluar"
+print_yellow "════════════════════════════════════════════"
+read -p " Pilih Menu [1-6 / x] : " option
+
+case $option in
+    1)
+        clear
+        echo -e "${CYAN}=== TAMBAH USER ZIVPN ===${NC}"
+        read -p "Username: " user
+        if jq -e --arg u "$user" '.auth.config | index($u)' "$CONFIG_FILE" >/dev/null 2>&1; then
+            echo -e "${RED}User $user sudah ada!${NC}"
         else
-            validity="${GREEN}Unlimited${NC}"
+            jq --arg u "$user" '.auth.config += [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp"
+            mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
+            systemctl restart zivpn
+            echo -e "${GREEN}Berhasil menambah user: $user${NC}"
         fi
-        echo -e " ${z}╭──────────────────────────────────────────────╮${NC}"
-        print_row "User" "$user"
-        print_row "Expired" "$exp"
-        print_row "Sisa Waktu" "$validity"
-        echo -e " ${z}╰──────────────────────────────────────────────╯${NC}"
-    done
-    echo -e ""
-    read -n 1 -s -r -p "Press any key to back..."
-}
-
-# --- ADD USER ---
-function add_user() {
-    clear
-    echo -e "CREATE USER"; echo ""
-    read -p " Username    : " username
-    if grep -q "\"$username\"" "$CONFIG_FILE"; then echo "Exists!"; sleep 1; return; fi
-    read -p " Password    : " password
-    read -p " Expired (D) : " masa_aktif
-    [ -z "$password" ] && password="$username"; [ -z "$masa_aktif" ] && masa_aktif="30"
-    exp_date=$(date -d "+$masa_aktif days" +%Y-%m-%d)
-    useradd -e "$exp_date" -s /bin/false -M "$username"
-    echo -e "$password\n$password" | passwd "$username" &>/dev/null
-    jq --arg user "$username" '.auth.config += [$user]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
-    jq --arg u "$username" --arg e "$exp_date" \
-       '.[$u] = {exp: $e, quota: "Unlimited", ip: "Unlimited"}' "$USER_DB" > "${USER_DB}.tmp" && mv "${USER_DB}.tmp" "$USER_DB"
-    restart_service
-    echo -e "SUCCESS: $username created."
-    sleep 2
-}
-
-# --- SYNC ---
-function sync_ssh() {
-    clear; echo "Syncing..."; 
-    # Clean Ghost
-    users_zivpn=$(jq -r '.auth.config[]' "$CONFIG_FILE" | sed 's/ //g' | sort -u)
-    for u in $users_zivpn; do
-        if [[ "$u" == "zi" || -z "$u" ]]; then continue; fi
-        if ! id "$u" &>/dev/null; then
-            jq --arg u "$u" '.auth.config -= [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
-            jq --arg u "$u" 'del(.[$u])' "$USER_DB" > "${USER_DB}.tmp" && mv "${USER_DB}.tmp" "$USER_DB"
+        sleep 2
+        /usr/local/sbin/zivpn-menu
+        ;;
+    2)
+        clear
+        echo -e "${CYAN}=== HAPUS USER ZIVPN ===${NC}"
+        read -p "Username: " user
+        if jq -e --arg u "$user" '.auth.config | index($u)' "$CONFIG_FILE" >/dev/null 2>&1; then
+            jq --arg u "$user" '.auth.config -= [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp"
+            mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
+            systemctl restart zivpn
+            echo -e "${GREEN}Berhasil menghapus user: $user${NC}"
+        else
+            echo -e "${RED}User $user tidak ditemukan!${NC}"
         fi
-    done
-    # Add System User
-    while IFS=: read -r username _ uid _ _ _ _; do
-        if [[ $uid -ge 1000 && "$username" != "nobody" ]]; then
-            if ! grep -q "\"$username\"" "$CONFIG_FILE"; then
-                jq --arg user "$username" '.auth.config += [$user]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
-                raw_exp=$(chage -l "$username" | grep "Account expires" | cut -d: -f2)
-                exp_iso=$(date -d "$raw_exp" +"%Y-%m-%d" 2>/dev/null || echo "2026-12-31")
-                jq --arg u "$username" --arg e "$exp_iso" \
-                   '.[$u] = {exp: $e, quota: "Unlimited", ip: "Unlimited"}' "$USER_DB" > "${USER_DB}.tmp" && mv "${USER_DB}.tmp" "$USER_DB"
+        sleep 2
+        /usr/local/sbin/zivpn-menu
+        ;;
+    3)
+        clear
+        echo -e "${CYAN}=== EDIT PASSWORD ZIVPN ===${NC}"
+        echo -e "${YELLOW}Catatan: ZiVPN menggunakan daftar password (username). Fitur ini menghapus user lama dan membuat user baru.${NC}"
+        read -p "Username Lama: " old_user
+        if jq -e --arg u "$old_user" '.auth.config | index($u)' "$CONFIG_FILE" >/dev/null 2>&1; then
+            read -p "Username/Password Baru: " new_user
+            jq --arg u "$old_user" '.auth.config -= [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp"
+            jq --arg u "$new_user" '.auth.config += [$u]' "${CONFIG_FILE}.tmp" > "${CONFIG_FILE}"
+            rm -f "${CONFIG_FILE}.tmp"
+            systemctl restart zivpn
+            echo -e "${GREEN}Berhasil mengubah $old_user menjadi $new_user${NC}"
+        else
+            echo -e "${RED}User $old_user tidak ditemukan!${NC}"
+        fi
+        sleep 2
+        /usr/local/sbin/zivpn-menu
+        ;;
+    4)
+        clear
+        echo -e "${COLOR_BORDER}╭──────────────────────────────────────────────────────╮${NC}"
+        printf "${COLOR_BORDER}│${BG_MAIN}${BOLD}${WHITE}%-54s${NC}${COLOR_BORDER}│${NC}\n" "        HOKAGE LEGEND: ZIVPN USER MANAGER             "
+        echo -e "${COLOR_BORDER}╰──────────────────────────────────────────────────────╯${NC}"
+        echo -e "${COLOR_BORDER}╭────┬──────────────────────┬─────────────┬────────────╮${NC}"
+        echo -e "${COLOR_BORDER}│ NO │ USERNAME             │ EXPIRED     │ STATUS     │${NC}"
+        echo -e "${COLOR_BORDER}├────┼──────────────────────┼─────────────┼────────────┤${NC}"
+
+        zivpn_users=$(jq -r '.auth.config[]' "$CONFIG_FILE")
+        user_array=()
+        i=0
+
+        for username in $zivpn_users; do
+            user_array+=("$username")
+            i=$((i+1))
+            
+            # Cek Masa Aktif dari sistem
+            exp_str=$(chage -l "$username" 2>/dev/null | grep "Account expires" | cut -d: -f2)
+            if [[ -z "$exp_str" || "$exp_str" == *"never"* ]]; then 
+                sisa="Unlimited"
+            else
+                exp_date=$(date -d "$exp_str" +%s 2>/dev/null)
+                today=$(date -d "$(date +%Y-%m-%d)" +%s)
+                if [[ -n "$exp_date" ]]; then
+                    diff=$(( (exp_date - today) / 86400 ))
+                    if [[ $diff -lt 0 ]]; then sisa="${RED}Expired${NC}"; else sisa="${GREEN}${diff} Hari${NC}"; fi
+                else
+                    sisa="${YELLOW}Unknown${NC}"
+                fi
             fi
-        fi
-    done < /etc/passwd
-    jq '.auth.config |= unique' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
-    restart_service; echo "Done."; sleep 2
-}
+            
+            # Cek Status ON/OFF 
+            if pgrep -u "$username" sshd > /dev/null 2>&1 || pgrep -u "$username" dropbear > /dev/null 2>&1; then
+                 status="${GREEN}ON${NC}"
+            else
+                 status="${RED}OFF${NC}"
+            fi
+            
+            printf "${COLOR_BORDER}│ %-2s │ %-20s │ %-19b │ %-18b │${NC}\n" "$i" "${username:0:20}" "$sisa" "$status"
+        done
+        echo -e "${COLOR_BORDER}╰────┴──────────────────────┴─────────────┴────────────╯${NC}"
 
-# --- MENU ---
-while true; do
-    clear
-    echo -e " [1] Create User"
-    echo -e " [2] Monitor User (AMAN)"
-    echo -e " [3] Sync SSH"
-    echo -e " [0] Exit"
-    read -p " Select: " opt
-    case $opt in
-        1) add_user ;;
-        2) list_users ;;
-        3) sync_ssh ;;
-        0) break ;;
-    esac
-done
+        echo -e ""
+        read -p " Pilih Nomor User [1-$i] untuk detail, atau [x] Kembali: " choice
+        
+        if [[ "$choice" == "x" || "$choice" == "X" ]]; then
+            /usr/local/sbin/zivpn-menu
+        elif [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "$i" ]; then
+            selected_user="${user_array[$((choice-1))]}"
+            
+            # Ambil data tambahan dari database .ssh.db (jika ada)
+            DB_DATA=$(awk -v usr="$selected_user" '$1 == "#ssh#" && $2 == usr {print $0}' "$DB_FILE" 2>/dev/null | tail -n 1)
+            DB_DATA=$(echo "$DB_DATA" | tr -d '\r')
+            Pass=$(echo "$DB_DATA" | awk '{print $3}')
+            [ -z "$Pass" ] && Pass="???"
+            Quota=$(echo "$DB_DATA" | awk '{print $4}')
+            [ -z "$Quota" ] && Quota="0"
+            iplimit=$(echo "$DB_DATA" | awk '{print $5}')
+            [ -z "$iplimit" ] && iplimit="2"
+
+            exp_str=$(chage -l "$selected_user" 2>/dev/null | grep "Account expires" | cut -d: -f2)
+            if [[ -z "$exp_str" || "$exp_str" == *"never"* ]]; then
+                exp_date_fmt="Unlimited"
+            else
+                exp_date_fmt=$(date -d "$exp_str" +"%d %b, %Y" 2>/dev/null || echo "Unlimited")
+            fi
+            
+            clear
+            echo ""
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "🔵 DETAIL AKUN ZIVPN & SSH 🔵" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "➤ Domain        : $domain" 
+            echo -e "➤ Username      : $selected_user" 
+            echo -e "➤ Password      : $Pass" 
+            echo -e "➤ ZIVPN Token   : $selected_user" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "➤ Limit Ip      : $iplimit Device" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "➤ IP            : $IP" 
+            echo -e "➤ Limit Quota   : $Quota GB" 
+            echo -e "➤ Host Slowdns  : ${NS}" 
+            echo -e "➤ Isp           : $ISP" 
+            echo -e "➤ Location      : $CITY" 
+            echo -e "➤ Port OpenSSH  : 443, 80, 22" 
+            echo -e "➤ Port DNS      : 443, 53 ,22 " 
+            echo -e "➤ Port SSH UDP  : 1-65535" 
+            echo -e "➤ Port ZIVPN    : $UDP_ZIVPN" 
+            echo -e "➤ Port Dropbear : 443, 109" 
+            echo -e "➤ Port SSH WS   : 80, 8080, 8880, 2082" 
+            echo -e "➤ Port OVPN SSL : 443" 
+            echo -e "➤ Port OVPN TCP : 443, 1194" 
+            echo -e "➤ Port OVPN UDP : 2200" 
+            echo -e "➤ BadVPN UDP    : 7100, 7300, 7300" 
+            echo -e "➤ Pub Key       : ${PUB}" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "𝗣𝗮𝘆𝗹𝗼𝗮𝗱 𝗪𝗲𝗯𝘀𝗼𝗰𝗸𝗲𝘁 :\nGET / HTTP/1.1[crlf]host: $domain[crlf]Upgrade: Websocket[crlf][crlf]" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "𝗣𝗮𝘆𝗹𝗼𝗮𝗱 𝗦𝗦𝗟 / 𝗧𝗟𝗦 : \nGET wss://BUG.COM/ HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "OVPN Download    : https://$domain:81/" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "Berakhir Pada      : $exp_date_fmt" 
+            echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" 
+            echo -e "\033[5m\033[35mTERIMAKASIH \033[34mSUDAH BERBELANJA \033[31mDI HOKAGE LEGEND\033[0m" 
+            
+            echo ""
+            read -n 1 -s -r -p "Tekan sembarang tombol untuk kembali..."
+            /usr/local/sbin/zivpn-menu
+        else
+            echo -e "${RED}Pilihan tidak valid!${NC}"
+            sleep 1
+            /usr/local/sbin/zivpn-menu
+        fi
+        ;;
+    5)
+        clear
+        echo -e "${CYAN}=== CEK KONEKSI IP AKTIF ZIVPN ===${NC}"
+        echo -e "Menampilkan koneksi aktif pada port ZiVPN ($UDP_ZIVPN/UDP)..."
+        echo -e "---------------------------------------------------"
+        netstat -anup | grep $UDP_ZIVPN | grep zivpn | awk '{print $5}' | cut -d: -f1 | sort | uniq -c | awk '{print "IP Client: " $2 " - (" $1 " Koneksi)"}'
+        echo -e "---------------------------------------------------"
+        echo -e "Catatan: ZiVPN tidak mencatat username di tabel netstat, hanya IP yang terhubung."
+        echo -e "\nTekan Enter untuk kembali..."
+        read -r
+        /usr/local/sbin/zivpn-menu
+        ;;
+    6)
+        clear
+        echo -e "${CYAN}=== SYNC USER SSH KE ZIVPN ===${NC}"
+        echo -e "Membaca data user SSH sistem..."
+        
+        while IFS=: read -r username _ uid _ _ _ _; do
+            if [[ "$uid" -ge 1000 && "$username" != "nobody" && "$username" != "zi" ]]; then
+                if ! jq -e --arg u "$username" '.auth.config | index($u)' "$CONFIG_FILE" >/dev/null 2>&1; then
+                    jq --arg u "$username" '.auth.config += [$u]' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp"
+                    mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
+                    echo -e " ${GREEN}+ Tersinkronisasi: $username${NC}"
+                fi
+            fi
+        done < /etc/passwd
+        
+        systemctl restart zivpn
+        echo -e "\n${GREEN}Sinkronisasi selesai!${NC}"
+        sleep 2
+        /usr/local/sbin/zivpn-menu
+        ;;
+    x)
+        exit 0
+        ;;
+    *)
+        echo -e "${RED}Pilihan tidak valid!${NC}"
+        sleep 2
+        /usr/local/sbin/zivpn-menu
+        ;;
+esac
