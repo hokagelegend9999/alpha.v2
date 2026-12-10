@@ -18,7 +18,11 @@ if [ "${EUID}" -ne 0 ]; then
     exit 1
 fi
 
-REPO_RAW="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/slowdns"
+if curl -fsSL --max-time 4 "https://id.hokagelegend.net/alpha.v2/slowdns/slowdns.sh" >/dev/null 2>&1; then
+    REPO_RAW="${REPO_RAW:-https://id.hokagelegend.net/alpha.v2/slowdns}"
+else
+    REPO_RAW="${REPO_RAW:-http://103.93.160.162:8081/alpha.v2/slowdns}"
+fi
 RAM_MB=$(awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
 
 echo -e "${CYAN}======================================================${NC}"
@@ -59,7 +63,11 @@ elif [[ -t 0 ]]; then
     read -rp "Masukkan NS Domain SlowDNS [dns.${domain}]: " manual_ns
     NS_DOMAIN="${manual_ns:-dns.${domain}}"
 else
-    NS_DOMAIN="dns.${domain}"
+    if [[ $(echo "$domain" | tr -cd '.' | wc -c) -ge 2 ]]; then
+        NS_DOMAIN="dns-${domain%%.*}.${domain#*.}"
+    else
+        NS_DOMAIN="dns.${domain}"
+    fi
 fi
 
 mkdir -p /etc/xray /etc/slowdns /etc/dnstt
@@ -75,6 +83,9 @@ iptables -D INPUT -p udp --dport 5300 -j ACCEPT 2>/dev/null || true
 if [ -f /etc/rc.local ]; then
     sed -i '/--dport 5300/d;/--to-ports 5300/d' /etc/rc.local 2>/dev/null || true
 fi
+for _ipt_f in /etc/iptables/rules.v4 /etc/iptables.up.rules; do
+    [ -f "$_ipt_f" ] && sed -i '/--to-ports 5300/d;/--dport 5300/d' "$_ipt_f" 2>/dev/null || true
+done
 
 # Pastikan port 53 UDP terbuka
 iptables -C INPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || true
@@ -103,8 +114,8 @@ fi
 # --- RULE 2: RAM 1 GB (900 - 1749 MB) -> INSTALL DNSTT SAJA TANPA HTTP CUSTOM DUAL-MODE ---
 if [ "$RAM_MB" -lt 1750 ]; then
     echo -e "${YELLOW}[*] RAM ${RAM_MB} MB (1 GB Class): Menginstall SlowDNS Standar (dnstt UDP 53). HTTP Custom Dual-Mode dilewati.${NC}"
-    systemctl disable slowdns dnstt-xl-bridge slowdns-demux 2>/dev/null || true
-    rm -f /etc/systemd/system/dnstt-xl-bridge.service /etc/systemd/system/slowdns-demux.service
+    systemctl disable slowdns dnstt-xl-bridge 2>/dev/null || true
+    rm -f /etc/systemd/system/dnstt-xl-bridge.service
 
     # Bebaskan port 53 jika hanya pakai dnstt-server langsung di :53
     if systemctl is-active --quiet systemd-resolved; then
@@ -114,14 +125,33 @@ if [ "$RAM_MB" -lt 1750 ]; then
         printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > /etc/resolv.conf
     fi
 
-    cat > /etc/systemd/system/dnstt.service <<UNIT
+    wget -q -O /usr/local/bin/slowdns-demux.py "${REPO_RAW}/slowdns-demux.py"
+    chmod 0755 /usr/local/bin/slowdns-demux.py
+    cat > /etc/systemd/system/slowdns-demux.service <<'UNIT'
 [Unit]
-Description=dnstt SlowDNS Server (Standard 1GB Mode)
-After=network.target
+Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC)
+After=network-online.target haproxy.service nginx.service xray.service
+Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/dnstt-server -udp 0.0.0.0:53 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} ${DNSTT_UPSTREAM}
+ExecStart=/usr/bin/python3 -u /usr/local/bin/slowdns-demux.py
+Restart=always
+RestartSec=1
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    cat > /etc/systemd/system/dnstt.service <<UNIT
+[Unit]
+Description=dnstt SlowDNS Server (1GB Dual-Protocol SSH + Xray Mode)
+After=network.target slowdns-demux.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/dnstt-server -udp 0.0.0.0:53 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} 127.0.0.1:5358
 Restart=always
 RestartSec=2
 
@@ -132,8 +162,8 @@ UNIT
     cp -f /etc/dnstt/server.pub /etc/slowdns/server.pub
     cp -f /etc/dnstt/server.pub /root/server.pub
     systemctl daemon-reload
-    systemctl enable dnstt
-    systemctl restart dnstt
+    systemctl enable dnstt slowdns-demux
+    systemctl restart slowdns-demux dnstt
 
     PUB_KEY=$(cat /etc/slowdns/server.pub)
     echo -e "${Green}[OK] SlowDNS Standar (dnstt) berhasil diinstall!${NC}"
@@ -208,7 +238,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5353 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} ${DNSTT_UPSTREAM}
+ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5353 -mtu 900 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} 127.0.0.1:5358
 Restart=always
 RestartSec=2
 
