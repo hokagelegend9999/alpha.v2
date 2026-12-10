@@ -1,89 +1,70 @@
 #!/bin/bash
-REPO="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/"
+if [[ -z "$REPO" ]]; then
+    if curl -fsSL --max-time 4 "https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/main/config/config.json" >/dev/null 2>&1; then
+        REPO="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/main/"
+    else
+        REPO="https://id.hokagelegend.net/alpha.v2/"
+    fi
+fi
+GH_REPO="https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/refs/heads/main/"
 
-wget -q -O /etc/systemd/system/limitvmess.service "${REPO}files/limitvmess.service" && chmod +x limitvmess.service >/dev/null 2>&1
-wget -q -O /etc/systemd/system/limitvless.service "${REPO}files/limitvless.service" && chmod +x limitvless.service >/dev/null 2>&1
-wget -q -O /etc/systemd/system/limittrojan.service "${REPO}files/limittrojan.service" && chmod +x limittrojan.service >/dev/null 2>&1
-wget -q -O /etc/systemd/system/limitshadowsocks.service "${REPO}files/limitshadowsocks.service" && chmod +x limitshadowsocks.service >/dev/null 2>&1
-wget -q -O /etc/xray/limit.vmess "${REPO}files/vmess" >/dev/null 2>&1
-wget -q -O /etc/xray/limit.vless "${REPO}files/vless" >/dev/null 2>&1
-wget -q -O /etc/xray/limit.trojan "${REPO}files/trojan" >/dev/null 2>&1
-wget -q -O /etc/xray/limit.shadowsocks "${REPO}files/shadowsocks" >/dev/null 2>&1
-chmod +x /etc/xray/limit.vmess
-chmod +x /etc/xray/limit.vless
-chmod +x /etc/xray/limit.trojan
-chmod +x /etc/xray/limit.shadowsocks
+fetch_file() {
+    local dst="$1"
+    local rel="$2"
+    wget -q -O "$dst" "${REPO}${rel}" 2>/dev/null
+    if [ ! -s "$dst" ]; then
+        wget -q -O "$dst" "${GH_REPO}${rel}" 2>/dev/null
+    fi
+    [ -s "$dst" ]
+}
+
+fetch_file /etc/systemd/system/limitvmess.service "files/limitvmess.service"
+fetch_file /etc/systemd/system/limitvless.service "files/limitvless.service"
+fetch_file /etc/systemd/system/limittrojan.service "files/limittrojan.service"
+fetch_file /etc/systemd/system/limitshadowsocks.service "files/limitshadowsocks.service"
+
+for p in vmess vless trojan shadowsocks; do
+    if fetch_file "/etc/xray/limit.${p}" "files/${p}"; then
+        chmod +x "/etc/xray/limit.${p}"
+    else
+        rm -f "/etc/xray/limit.${p}"
+    fi
+done
+
 systemctl daemon-reload
-systemctl enable --now limitvmess
-systemctl enable --now limitvless
-systemctl enable --now limittrojan
-systemctl enable --now limitshadowsocks
-# systemctl start limitvmess
-# systemctl start limitvless
-# systemctl start limittrojan
-# systemctl start limitshadowsocks
-# systemctl restart limitvmess
-# systemctl restart limitvless
-# systemctl restart limittrojan
-# systemctl restart limitshadowsocks
+for svc_pair in "limitvmess:vmess" "limitvless:vless" "limittrojan:trojan" "limitshadowsocks:shadowsocks"; do
+    svc="${svc_pair%%:*}"
+    bin="${svc_pair##*:}"
+    if [ -s "/etc/xray/limit.${bin}" ] && [ -s "/etc/systemd/system/${svc}.service" ]; then
+        systemctl enable --now "$svc" 2>/dev/null || true
+    fi
+done
 
-cd
-wget -q -O /usr/bin/limit-ip "${REPO}files/limit-ip"
-chmod +x /usr/bin/*
-cd /usr/bin
-sed -i 's/\r//' limit-ip
-cd
-clear
-# // SERVICE LIMIT IP VMESS
-cat >/etc/systemd/system/vmip.service << EOF
+if fetch_file /usr/bin/limit-ip "files/limit-ip"; then
+    sed -i 's/\r//' /usr/bin/limit-ip
+    chmod +x /usr/bin/limit-ip
+    for svc in vmip vlip trip; do
+        cat >/etc/systemd/system/${svc}.service << EOF
 [Unit]
-Description=My
-ProjectAfter=network.target
+Description=Limit IP ${svc}
+After=network.target
 
 [Service]
 WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip vmip
+ExecStart=/usr/bin/limit-ip ${svc}
 Restart=always
 
 [Install]
 WantedBy=multi-user.target
 EOF
-
-# // SERVICE LIMIT IP VLESS
-cat >/etc/systemd/system/vlip.service << EOF
-[Unit]
-Description=My
-ProjectAfter=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip vlip
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-# // SERVICE LIMIT TROJAN
-cat >/etc/systemd/system/trip.service << EOF
-[Unit]
-Description=My
-ProjectAfter=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip trip
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl restart vmip
-systemctl enable vmip
-systemctl restart vlip
-systemctl enable vlip
-systemctl restart trip
-systemctl enable trip
+    done
+    systemctl daemon-reload
+    systemctl enable --now vmip vlip trip 2>/dev/null || true
+else
+    rm -f /usr/bin/limit-ip
+    systemctl disable --now vmip vlip trip 2>/dev/null || true
+    rm -f /etc/systemd/system/vmip.service /etc/systemd/system/vlip.service /etc/systemd/system/trip.service
+    systemctl daemon-reload
+fi
 
 rm -rf /root/fv-tunnel
