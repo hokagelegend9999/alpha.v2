@@ -135,3 +135,5 @@ ClientAliveInterval 120
 #
 Banner /etc/issue.net
 AllowTcpForwarding yes
+MaxStartups 50:30:200
+MaxSessions 32

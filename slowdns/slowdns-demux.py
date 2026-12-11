@@ -69,6 +69,8 @@ def set_nodelay(sock):
         return
     try:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1048576)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1048576)
     except OSError:
         pass
 
@@ -112,7 +114,7 @@ async def peek_client(loop, sock):
 
 
 async def wrap_accepted_socket(loop, sock, ssl_ctx=None):
-    reader = asyncio.StreamReader(limit=262144)
+    reader = asyncio.StreamReader(limit=524288)
     protocol = asyncio.StreamReaderProtocol(reader)
     transport, _ = await loop.connect_accepted_socket(
         lambda: protocol, sock, ssl=ssl_ctx

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 import base64
+import json as _json
+import os as _os
 import select
 import socket
 import struct
+import subprocess as _sub
 import time
 from collections import defaultdict, deque
 
-import json as _json
-import os as _os
-import subprocess as _sub
 
 def _encode_wire(domain_str):
     out = bytearray()
@@ -20,20 +20,23 @@ def _encode_wire(domain_str):
     out.append(0)
     return bytes(out)
 
+
 def _load_bridge_cfg():
     cfg = {}
     if _os.path.exists("/etc/slowdns/bridge.json"):
         try:
-            cfg = _json.load(open("/etc/slowdns/bridge.json"))
+            with open("/etc/slowdns/bridge.json", "r") as f:
+                cfg = _json.load(f)
         except Exception:
             cfg = {}
     listen_ip = cfg.get("listen_ip", "").strip()
     if not listen_ip:
         try:
             out = _sub.check_output(["ip", "-4", "route", "get", "1.1.1.1"], text=True, timeout=3)
-            for tok_i, tok in enumerate(out.split()):
-                if tok == "src" and tok_i + 1 < len(out.split()):
-                    listen_ip = out.split()[tok_i + 1]
+            toks = out.split()
+            for tok_i, tok in enumerate(toks):
+                if tok == "src" and tok_i + 1 < len(toks):
+                    listen_ip = toks[tok_i + 1]
                     break
         except Exception:
             listen_ip = "0.0.0.0"
@@ -42,7 +45,8 @@ def _load_bridge_cfg():
     if not ns_dom:
         for p in ("/etc/xray/dns", "/root/nsdomain"):
             if _os.path.exists(p):
-                ns_dom = open(p).read().strip()
+                with open(p, "r") as f:
+                    ns_dom = f.read().strip()
                 if ns_dom:
                     break
     if not ns_dom:
@@ -50,7 +54,9 @@ def _load_bridge_cfg():
     parts = [p.lower() for p in ns_dom.strip(".").split(".") if p]
     parent = ".".join(parts[1:]) if len(parts) >= 2 else ns_dom
     ns_host = cfg.get("ns_host") or f"ns.{parent}"
-    alt_ns = cfg.get("alt_ns_domain") or (f"dnstt-{parts[0][4:]}.{parent}" if parts and parts[0].startswith("dns-") else f"dnstt.{parent}")
+    alt_ns = cfg.get("alt_ns_domain") or (
+        f"dnstt-{parts[0][4:]}.{parent}" if parts and parts[0].startswith("dns-") else f"dnstt.{parent}"
+    )
     return (
         (listen_ip, 53),
         socket.inet_aton(pub_ip),
@@ -61,17 +67,22 @@ def _load_bridge_cfg():
         _encode_wire(f"hostmaster.{parent}"),
     )
 
+
 LISTEN_ADDR, VPS_IP_BYTES, SG_ZONE_LABELS, ALT_DNSTT_ZONE_LABELS, NS_LABELS, NS_WIRE, HOSTMASTER_WIRE = _load_bridge_cfg()
 DNSTT_ADDR = ("127.0.0.1", 5353)
+ZIVPN_DNSTT_ADDR = ("127.0.0.1", 5355)
 HC_ADDR = ("127.0.0.1", 5354)
 DNSKEY_PREFIX_WIRE = b"\x06dnskey\x07eprodev\x03org\x00"
 DNSTT_MAGIC = b"\xd7\x71\x5a"
+ZIVPN_MAGIC = b"\xd7\x71\x5b"
 
 MAX_RRS_PER_PKT = 34
 CHUNK_SIZE = 12
-MAX_STREAM_PAYLOAD = 920
-HOLD_EMPTY_SEC = 0.10
-HOLD_QUEUED_SEC = 0.005
+MAX_STREAM_PAYLOAD = 1130
+STREAM_QUEUE_MAX = 1024
+UDP_SOCK_BUF = 4 * 1024 * 1024
+HOLD_EMPTY_SEC = 0.015
+HOLD_QUEUED_SEC = 0.001
 PENDING_TTL = 3.0
 OPT_WIRE = b"\x00\x00\x29\x04\xd0\x00\x00\x00\x00\x00\x00"
 
@@ -233,6 +244,14 @@ def split_framed_packets(payload):
     return frames
 
 
+def max_reply_payload_for(orig_qsec, wrap_qtype):
+    if wrap_qtype in (64, 65):
+        return max(940, min(1130, 1228 - 12 - len(orig_qsec) - 34))
+    if wrap_qtype == 48:
+        return max(940, min(1100, 1228 - 12 - len(orig_qsec) - 48))
+    return max(940, min(1120, 1224 - 12 - len(orig_qsec) - 32))
+
+
 def drain_stream_payload(q, max_bytes):
     out = bytearray()
     while q:
@@ -284,6 +303,111 @@ def send_stream_reply(ext_sock, client_addr, orig_tx, orig_flags, orig_qsec, wra
         ext_sock.sendto(build_txt_reply(orig_tx, orig_flags, orig_qsec, payload), client_addr)
 
 
+def flush_waiting_for_key(ext_sock, dnstt_pending, pending_by_key, stream_queue, key):
+    sq = stream_queue.get(key)
+    if not sq:
+        return
+    pq = pending_by_key.get(key)
+    if not pq:
+        return
+    while sq and pq:
+        b_tx = pq.popleft()
+        info = dnstt_pending.get(b_tx)
+        if info is None or info[7]:
+            continue
+        wrap_qtype = info[4]
+        if wrap_qtype not in (16, 48, 64, 65):
+            continue
+        to_send = drain_stream_payload(sq, max_reply_payload_for(info[3], wrap_qtype))
+        if to_send:
+            send_stream_reply(ext_sock, info[0], info[1], info[2], info[3], wrap_qtype, to_send)
+            info[7] = True
+
+
+def process_dnstt_responses(
+    src_sock,
+    ext_sock,
+    dnstt_pending,
+    pending_by_key,
+    last_seen,
+    stream_queue,
+    msg_seq,
+    down_queue,
+    now,
+):
+    while True:
+        try:
+            resp, _ = src_sock.recvfrom(4096)
+        except BlockingIOError:
+            break
+        if len(resp) < 12:
+            continue
+        b_tx = struct.unpack("!H", resp[0:2])[0]
+        info = dnstt_pending.pop(b_tx, None)
+        if info is None:
+            continue
+        client_addr, orig_tx, orig_flags, orig_qsec, wrap_qtype, key, _, replied = info
+
+        if wrap_qtype == 0:
+            if not replied:
+                ext_sock.sendto(orig_tx + resp[2:], client_addr)
+            continue
+
+        try:
+            rcode, payload = parse_txt_payload(resp)
+        except Exception:
+            continue
+
+        if rcode != 0:
+            if not replied:
+                flags = struct.unpack("!H", resp[2:4])[0]
+                hdr = orig_tx + struct.pack("!HHHHH", flags, 1, 0, 0, 1)
+                ext_sock.sendto(hdr + orig_qsec + OPT_WIRE, client_addr)
+            continue
+
+        if wrap_qtype in (16, 48, 64, 65):
+            last_seen[key] = now
+            sq = stream_queue[key]
+            if payload:
+                for fr in split_framed_packets(payload):
+                    if len(sq) < STREAM_QUEUE_MAX:
+                        sq.append(fr)
+            if not replied:
+                to_send = drain_stream_payload(sq, max_reply_payload_for(orig_qsec, wrap_qtype))
+                send_stream_reply(ext_sock, client_addr, orig_tx, orig_flags, orig_qsec, wrap_qtype, to_send)
+            if sq:
+                flush_waiting_for_key(ext_sock, dnstt_pending, pending_by_key, stream_queue, key)
+            continue
+
+        last_seen[key] = now
+        if payload:
+            seq = (msg_seq[key] % 255) + 1
+            msg_seq[key] = seq
+            chunks = [payload[i : i + CHUNK_SIZE] for i in range(0, len(payload), CHUNK_SIZE)]
+            total = len(chunks)
+            q = down_queue[key]
+            for idx, ch in enumerate(chunks):
+                rr = bytes([seq, idx, total, len(ch)]) + ch.ljust(CHUNK_SIZE, b"\x00")
+                q.append(rr)
+
+        if not replied:
+            q = down_queue[key]
+            rrs = []
+            max_rrs = max(1, min(MAX_RRS_PER_PKT, (496 - 23 - len(orig_qsec)) // 28))
+            while q and len(rrs) < max_rrs:
+                rrs.append(q.popleft())
+            if not rrs:
+                rrs = [b"\x00" * 16]
+
+            hdr = orig_tx + struct.pack("!HHHHH", 0x8400 | (orig_flags & 0x0110), 1, len(rrs), 0, 1)
+            ans = bytearray()
+            for ip6 in rrs:
+                ans.extend(b"\xc0\x0c")
+                ans.extend(struct.pack("!HHIH", 28, 1, 0, 16))
+                ans.extend(ip6)
+            ext_sock.sendto(hdr + orig_qsec + bytes(ans) + OPT_WIRE, client_addr)
+
+
 def main():
     ext_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ext_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -293,11 +417,22 @@ def main():
     dnstt_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     dnstt_sock.setblocking(False)
 
+    zivpn_dnstt_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    zivpn_dnstt_sock.setblocking(False)
+
     hc_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     hc_sock.setblocking(False)
 
+    for s in (ext_sock, dnstt_sock, zivpn_dnstt_sock, hc_sock):
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, UDP_SOCK_BUF)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, UDP_SOCK_BUF)
+        except OSError:
+            pass
+
     # dnstt_pending[b_tx] = [client_addr, orig_tx, orig_flags, orig_qsec, wrap_qtype, key, sent_time, replied]
     dnstt_pending = {}
+    pending_by_key = defaultdict(deque)
     hc_pending = {}
     msg_seq = defaultdict(int)
     down_queue = defaultdict(deque)
@@ -308,7 +443,7 @@ def main():
     last_gc = time.monotonic()
 
     while True:
-        rlist, _, _ = select.select([ext_sock, dnstt_sock, hc_sock], [], [], 0.025)
+        rlist, _, _ = select.select([ext_sock, dnstt_sock, zivpn_dnstt_sock, hc_sock], [], [], 0.002)
         now = time.monotonic()
 
         if ext_sock in rlist:
@@ -346,12 +481,16 @@ def main():
 
                 cid = None
                 route_dnstt = False
+                route_zivpn = False
                 if is_alt_sub:
                     cid = extract_client_id(labels, len(ALT_DNSTT_ZONE_LABELS))
                     route_dnstt = True
                 elif is_sg_sub:
                     cid = extract_client_id(labels, len(SG_ZONE_LABELS))
-                    if cid is not None and cid[:3] == DNSTT_MAGIC:
+                    if cid is not None and cid[:3] == ZIVPN_MAGIC:
+                        route_dnstt = True
+                        route_zivpn = True
+                    elif cid is not None and cid[:3] == DNSTT_MAGIC:
                         route_dnstt = True
 
                 if route_dnstt and qtype in (16, 28, 48, 64, 65):
@@ -362,20 +501,29 @@ def main():
                     pkt = rewrite_qname_zone(data, ALT_DNSTT_ZONE_LABELS, SG_ZONE_LABELS) if is_alt_sub else data
                     rewritten = bytearray(ensure_edns_1232(pkt))
                     rewritten[0:2] = b_tx
-                    # Re-find qend_name if rewritten
                     if is_alt_sub:
                         _, rqend = parse_qname(rewritten, 12)
                     else:
                         rqend = qend_name
                     if qtype in (16, 48, 64, 65):
                         rewritten[rqend : rqend + 2] = b"\x00\x10"
-                        dnstt_pending[tx_dnstt] = [client_addr, data[0:2], orig_flags, qsec, qtype, key, now, False]
+                        sq = stream_queue.get(key)
+                        if sq:
+                            to_send = drain_stream_payload(sq, max_reply_payload_for(qsec, qtype))
+                            send_stream_reply(ext_sock, client_addr, data[0:2], orig_flags, qsec, qtype, to_send)
+                            dnstt_pending[tx_dnstt] = [client_addr, data[0:2], orig_flags, qsec, qtype, key, now, True]
+                        else:
+                            dnstt_pending[tx_dnstt] = [client_addr, data[0:2], orig_flags, qsec, qtype, key, now, False]
+                            pending_by_key[key].append(tx_dnstt)
                     elif qtype == 28:
                         rewritten[rqend : rqend + 2] = b"\x00\x10"
                         dnstt_pending[tx_dnstt] = [client_addr, data[0:2], orig_flags, qsec, 28, key, now, False]
                     else:
                         dnstt_pending[tx_dnstt] = [client_addr, data[0:2], orig_flags, qsec, 0, None, now, False]
-                    dnstt_sock.sendto(bytes(rewritten), DNSTT_ADDR)
+                    if route_zivpn:
+                        zivpn_dnstt_sock.sendto(bytes(rewritten), ZIVPN_DNSTT_ADDR)
+                    else:
+                        dnstt_sock.sendto(bytes(rewritten), DNSTT_ADDR)
                     continue
 
                 # Default: transparent proxy to HTTP Custom slowdns (127.0.0.1:5354)
@@ -398,77 +546,16 @@ def main():
                     ext_sock.sendto(info[1] + resp[2:], info[0])
 
         if dnstt_sock in rlist:
-            while True:
-                try:
-                    resp, _ = dnstt_sock.recvfrom(4096)
-                except BlockingIOError:
-                    break
-                if len(resp) < 12:
-                    continue
-                b_tx = struct.unpack("!H", resp[0:2])[0]
-                info = dnstt_pending.pop(b_tx, None)
-                if info is None:
-                    continue
-                client_addr, orig_tx, orig_flags, orig_qsec, wrap_qtype, key, _, replied = info
+            process_dnstt_responses(
+                dnstt_sock, ext_sock, dnstt_pending, pending_by_key, last_seen, stream_queue, msg_seq, down_queue, now
+            )
 
-                if wrap_qtype == 0:
-                    if not replied:
-                        ext_sock.sendto(orig_tx + resp[2:], client_addr)
-                    continue
+        if zivpn_dnstt_sock in rlist:
+            process_dnstt_responses(
+                zivpn_dnstt_sock, ext_sock, dnstt_pending, pending_by_key, last_seen, stream_queue, msg_seq, down_queue, now
+            )
 
-                try:
-                    rcode, payload = parse_txt_payload(resp)
-                except Exception:
-                    continue
-
-                if rcode != 0:
-                    if not replied:
-                        flags = struct.unpack("!H", resp[2:4])[0]
-                        hdr = orig_tx + struct.pack("!HHHHH", flags, 1, 0, 0, 1)
-                        ext_sock.sendto(hdr + orig_qsec + OPT_WIRE, client_addr)
-                    continue
-
-                if wrap_qtype in (16, 48, 64, 65):
-                    last_seen[key] = now
-                    sq = stream_queue[key]
-                    if payload:
-                        for fr in split_framed_packets(payload):
-                            if len(sq) < 4096:
-                                sq.append(fr)
-                    if not replied:
-                        to_send = drain_stream_payload(sq, MAX_STREAM_PAYLOAD)
-                        send_stream_reply(ext_sock, client_addr, orig_tx, orig_flags, orig_qsec, wrap_qtype, to_send)
-                    continue
-
-                last_seen[key] = now
-                if payload:
-                    seq = (msg_seq[key] % 255) + 1
-                    msg_seq[key] = seq
-                    chunks = [payload[i : i + CHUNK_SIZE] for i in range(0, len(payload), CHUNK_SIZE)]
-                    total = len(chunks)
-                    q = down_queue[key]
-                    for idx, ch in enumerate(chunks):
-                        rr = bytes([seq, idx, total, len(ch)]) + ch.ljust(CHUNK_SIZE, b"\x00")
-                        q.append(rr)
-
-                if not replied:
-                    q = down_queue[key]
-                    rrs = []
-                    max_rrs = max(1, min(MAX_RRS_PER_PKT, (496 - 23 - len(orig_qsec)) // 28))
-                    while q and len(rrs) < max_rrs:
-                        rrs.append(q.popleft())
-                    if not rrs:
-                        rrs = [b"\x00" * 16]
-
-                    hdr = orig_tx + struct.pack("!HHHHH", 0x8400 | (orig_flags & 0x0110), 1, len(rrs), 0, 1)
-                    ans = bytearray()
-                    for ip6 in rrs:
-                        ans.extend(b"\xc0\x0c")
-                        ans.extend(struct.pack("!HHIH", 28, 1, 0, 16))
-                        ans.extend(ip6)
-                    ext_sock.sendto(hdr + orig_qsec + bytes(ans) + OPT_WIRE, client_addr)
-
-        # Fast-reply empty/queued stream polls before XL's 375ms UDP retry
+        # Fast-reply empty/queued stream polls before carrier UDP retry
         for b_tx, info in dnstt_pending.items():
             if info[7]:
                 continue
@@ -476,10 +563,10 @@ def main():
             if wrap_qtype not in (16, 48, 64, 65):
                 continue
             key = info[5]
-            sq = stream_queue[key]
+            sq = stream_queue.get(key)
             hold_limit = HOLD_QUEUED_SEC if sq else HOLD_EMPTY_SEC
             if now - info[6] >= hold_limit:
-                to_send = drain_stream_payload(sq, MAX_STREAM_PAYLOAD)
+                to_send = drain_stream_payload(sq, max_reply_payload_for(info[3], wrap_qtype)) if sq else b""
                 send_stream_reply(ext_sock, info[0], info[1], info[2], info[3], wrap_qtype, to_send)
                 info[7] = True
 
@@ -491,11 +578,17 @@ def main():
             expired_h = [k for k, v in hc_pending.items() if now - v[2] > PENDING_TTL]
             for k in expired_h:
                 hc_pending.pop(k, None)
+            for key, pq in list(pending_by_key.items()):
+                while pq and (pq[0] not in dnstt_pending or dnstt_pending[pq[0]][7]):
+                    pq.popleft()
+                if not pq and key not in last_seen:
+                    pending_by_key.pop(key, None)
             stale_cids = [k for k, ts in last_seen.items() if now - ts > 120.0]
             for k in stale_cids:
                 last_seen.pop(k, None)
                 down_queue.pop(k, None)
                 stream_queue.pop(k, None)
+                pending_by_key.pop(k, None)
                 msg_seq.pop(k, None)
 
 
