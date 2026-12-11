@@ -212,6 +212,11 @@ if [[ ! -s /root/slowdns/server.key || ! -s /root/slowdns/server.pub ]]; then
 fi
 chmod 0600 /root/slowdns/server.key
 chmod 0644 /root/slowdns/server.pub
+# Samakan keypair dnstt dengan SlowDNS HTTP Custom agar 1 Public Key berlaku untuk HC & Hokage VPN
+cp -f /root/slowdns/server.key /etc/dnstt/server.key
+cp -f /root/slowdns/server.pub /etc/dnstt/server.pub
+chmod 0600 /etc/dnstt/server.key
+chmod 0644 /etc/dnstt/server.pub
 ln -sf /root/slowdns/server.pub /etc/slowdns/server.pub
 cp -f /root/slowdns/server.pub /root/server.pub
 
@@ -326,13 +331,12 @@ systemctl enable dnstt slowdns slowdns-demux dnstt-xl-bridge
 systemctl restart slowdns-demux dnstt slowdns dnstt-xl-bridge
 
 PUB_KEY=$(cat /root/slowdns/server.pub)
-DNSTT_PUB=$(cat /etc/dnstt/server.pub)
 echo -e "${Green}[OK] SlowDNS Dual-Mode Turbo (MTU 1232 / KCP wnd=512) Berhasil Diinstall!${NC}"
 echo -e "======================================================"
 echo -e " RAM Terdeteksi    : ${Green}${RAM_MB} MB (>= 2 GB)${NC}"
 echo -e " NS Domain         : ${Green}${NS_DOMAIN}${NC}"
-echo -e " Key HTTP Custom   : ${Green}${PUB_KEY}${NC}"
-echo -e " Key dnstt Turbo   : ${Green}${DNSTT_PUB}${NC}"
+echo -e " Public Key (1 Key): ${Green}${PUB_KEY}${NC}"
+echo -e " Kompatibel        : ${Green}HTTP Custom + Hokage Legend VPN (dnstt)${NC}"
 echo -e " Public IP         : ${Green}${PUBLIC_IP}${NC}"
 echo -e " Bridge Listen     : ${Green}${LOCAL_IP}:53 (UDP Turbo)${NC}"
 echo -e "======================================================"
