@@ -4,6 +4,7 @@
 # ==========================================
 
 # --- CONFIG ZIVPN ---
+mkdir -p /etc/user-create && touch /etc/user-create/user.log
 ZIVPN_CONFIG="/etc/zivpn/config.json"
 ZIVPN_DB="/etc/zivpn/user-db.json"
 

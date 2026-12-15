@@ -43,6 +43,12 @@ run_update() {
     chmod 777 /etc/ssh/usage_db
     mkdir -p /etc/xray/quota_lifetime
     chmod 777 /etc/xray/quota_lifetime
+    mkdir -p /var/lib/kyt /etc/user-create
+    touch /etc/user-create/user.log
+    if [ ! -f /var/lib/kyt/ipvps.conf ] || grep -qE '^IP=\s*$' /var/lib/kyt/ipvps.conf 2>/dev/null; then
+        _dom=$(cat /etc/xray/domain 2>/dev/null | head -n 1 | tr -d '[:space:]')
+        echo "IP=${_dom}" > /var/lib/kyt/ipvps.conf
+    fi
     
     # 5. FIX PERMISSIONS
     echo -e "${CYAN}[*] Mengatur perizinan file...${NC}"

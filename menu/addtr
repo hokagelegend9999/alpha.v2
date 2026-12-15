@@ -71,7 +71,8 @@ checking_sc() {
 checking_sc
 
 clear
-source /var/lib/kyt/ipvps.conf
+mkdir -p /var/lib/kyt /etc/user-create && touch /etc/user-create/user.log
+[ -f /var/lib/kyt/ipvps.conf ] && source /var/lib/kyt/ipvps.conf 2>/dev/null || IP=""
 if [[ "$IP" = "" ]]; then
   domain=$(cat /etc/xray/domain)
 else
