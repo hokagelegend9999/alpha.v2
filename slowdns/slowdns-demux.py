@@ -6,7 +6,8 @@ Routes accepted SlowDNS TCP streams by initial client bytes:
     h2 ALPN routes to Nginx HTTP/2 (127.0.0.1:1013 with PROXY header), else HTTP (127.0.0.1:80).
   - Plaintext HTTP (GET/POST/HEAD/etc.): forwards to HTTP/WS frontend (127.0.0.1:80).
   - Cleartext HTTP/2 (PRI *): forwards to Nginx HTTP/2 (127.0.0.1:1013).
-  - SSH- or silent within 250ms: forwards to OpenSSH (127.0.0.1:22).
+  - SOCKS5 greeting (0x05): forwards to hev-socks5-server (127.0.0.1:10800).
+  - SSH- or silent within 2.0s: forwards to OpenSSH (127.0.0.1:22).
 """
 import asyncio
 import os
@@ -22,7 +23,8 @@ XRAY_KEY = "/etc/xray/xray.key"
 SSH_TARGET = ("127.0.0.1", 22)
 HTTP_TARGET = ("127.0.0.1", 80)
 H2_TARGET = ("127.0.0.1", 1013)
-PEEK_TIMEOUT = 0.25
+SOCKS5_TARGET = ("127.0.0.1", 10800)
+PEEK_TIMEOUT = 2.0
 BUF_SIZE = 65536
 
 HTTP_PREFIXES = (
@@ -193,6 +195,9 @@ async def handle_client(loop, client_sock):
                 send_proxy = True
             elif peek.startswith(HTTP_PREFIXES):
                 target = HTTP_TARGET
+                send_proxy = False
+            elif len(peek) >= 3 and peek[0] == 0x05 and 1 <= peek[1] <= 8 and len(peek) >= 2 + peek[1]:
+                target = SOCKS5_TARGET
                 send_proxy = False
             else:
                 target = SSH_TARGET

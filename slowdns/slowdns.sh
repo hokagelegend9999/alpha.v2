@@ -105,6 +105,85 @@ if [ -f /etc/ssh/sshd_config ]; then
     fi
 fi
 
+# --- INSTALL HEV-SOCKS5-SERVER (LOOPBACK 127.0.0.1:10800 UNTUK SLOWDNS SOCKS5) ---
+install_hev_socks5() {
+    local bin_dst="/usr/local/bin/hev-socks5-server"
+    if [ ! -x "$bin_dst" ] || ! "$bin_dst" --version >/dev/null 2>&1; then
+        echo "[*] Memasang hev-socks5-server (Loopback 127.0.0.1:10800)..."
+        wget -q -O "${bin_dst}.tmp" "${REPO_RAW}/hev-socks5-server" 2>/dev/null || true
+        if [ -s "${bin_dst}.tmp" ]; then
+            chmod 0755 "${bin_dst}.tmp"
+            if "${bin_dst}.tmp" --version >/dev/null 2>&1; then
+                mv -f "${bin_dst}.tmp" "$bin_dst"
+            else
+                rm -f "${bin_dst}.tmp"
+            fi
+        else
+            rm -f "${bin_dst}.tmp"
+        fi
+    fi
+
+    if [ ! -x "$bin_dst" ] || ! "$bin_dst" --version >/dev/null 2>&1; then
+        echo "[*] Mengompilasi hev-socks5-server dari source..."
+        apt-get update -qq >/dev/null 2>&1 || true
+        apt-get install -y -qq git build-essential gcc make >/dev/null 2>&1 || true
+        rm -rf /tmp/hev-socks5-server
+        if git clone --depth 1 --recursive https://github.com/heiher/hev-socks5-server.git /tmp/hev-socks5-server >/dev/null 2>&1; then
+            if make -C /tmp/hev-socks5-server -j"$(nproc)" >/dev/null 2>&1 && [ -x /tmp/hev-socks5-server/bin/hev-socks5-server ]; then
+                install -m 0755 /tmp/hev-socks5-server/bin/hev-socks5-server "$bin_dst"
+            fi
+        fi
+        rm -rf /tmp/hev-socks5-server
+    fi
+
+    if [ -x "$bin_dst" ]; then
+        cat > /etc/hev-socks5-server.yml << 'HEVCFG'
+main:
+  workers: 4
+  port: 10800
+  listen-address: '127.0.0.1'
+  udp-port: 0
+  udp-listen-address: '127.0.0.1'
+  listen-ipv6-only: false
+  domain-address-type: ipv4
+  mark: 0
+
+misc:
+  task-stack-size: 38192
+  udp-recv-buffer-size: 524288
+  udp-copy-buffer-nums: 10
+  connect-timeout: 10000
+  tcp-read-write-timeout: 300000
+  udp-new-timeout: 10000
+  udp-read-write-timeout: 60000
+  log-file: stderr
+  log-level: warn
+  limit-nofile: 65535
+HEVCFG
+
+        cat > /etc/systemd/system/hev-socks5.service << 'HEVUNIT'
+[Unit]
+Description=hev-socks5-server (Loopback SOCKS5 TCP+UDP Helper for SlowDNS/SSH)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hev-socks5-server /etc/hev-socks5-server.yml
+Restart=always
+RestartSec=2
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+HEVUNIT
+        systemctl daemon-reload
+        systemctl enable hev-socks5 >/dev/null 2>&1 || true
+        systemctl restart hev-socks5 >/dev/null 2>&1 || true
+    fi
+}
+install_hev_socks5
+
 # --- BERSIHKAN KONFIGURASI LAMA & PORT 5300 REDIRECT ---
 systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
 systemctl disable server-sldns client-sldns 2>/dev/null || true
@@ -151,8 +230,8 @@ if [ "$RAM_MB" -lt 1750 ]; then
     chmod 0755 /usr/local/bin/slowdns-demux.py
     cat > /etc/systemd/system/slowdns-demux.service <<'UNIT'
 [Unit]
-Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC)
-After=network-online.target haproxy.service nginx.service xray.service
+Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC / SOCKS5)
+After=network-online.target haproxy.service nginx.service xray.service hev-socks5.service
 Wants=network-online.target
 
 [Service]
@@ -278,8 +357,8 @@ UNIT
 # 3. Pasang slowdns-demux (127.0.0.1:5358 -> OpenSSH :22 / HTTP-WS / TLS-WS / gRPC)
 cat > /etc/systemd/system/slowdns-demux.service <<'UNIT'
 [Unit]
-Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC)
-After=network-online.target haproxy.service nginx.service xray.service
+Description=SlowDNS Protocol Demultiplexer (SSH / HTTP-WS / TLS-WS / gRPC / SOCKS5)
+After=network-online.target haproxy.service nginx.service xray.service hev-socks5.service
 Wants=network-online.target
 
 [Service]
