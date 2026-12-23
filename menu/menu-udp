@@ -1,0 +1,157 @@
+#!/bin/bash
+
+# --- COLOR DEFINITIONS ---
+NC='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+WHITE='\033[1;37m'
+YELLOW='\033[1;33m'
+PURPLE='\033[1;95m'
+
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
+
+while true; do
+    clear
+    # Cek Status Service UDP Custom
+    if systemctl is-active --quiet udp-custom; then 
+        sts_udp="\033[1;32mON\033[0m"
+    else 
+        sts_udp="\033[1;31mOFF\033[0m"
+    fi
+
+    echo -e " "
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -e "                 ${PURPLE}UDP-CUSTOM MANAGER${NC}"
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -e ""
+    printf "  ${WHITE}Status Service UDP : %b ${NC}\n" "$sts_udp"
+    echo -e ""
+    print_yellow "──────────────────────────────────────────────────────────"
+    echo -e "  ${CYAN}[1]${NC} ${GREEN}•${NC} Start UDP Custom"
+    echo -e "  ${CYAN}[2]${NC} ${RED}•${NC} Stop UDP Custom"
+    echo -e "  ${CYAN}[3]${NC} ${GREEN}•${NC} Restart UDP Custom"
+    echo -e "  ${CYAN}[4]${NC} ${YELLOW}•${NC} Cek Config UDP Custom"
+    echo -e "  ${CYAN}[5]${NC} ${YELLOW}•${NC} Edit Config UDP Custom"
+    echo -e "  ${CYAN}[6]${NC} ${CYAN}•${NC} Cek Log Service UDP"
+    echo -e "  ${CYAN}[7]${NC} ${PURPLE}•${NC} Sync User SSH ke UDP Custom"
+    echo -e "  ${CYAN}[8]${NC} ${CYAN}•${NC} Cek User Terdaftar UDP"
+    echo -e ""
+    echo -e "  ${RED}[0]${NC} ${YELLOW}•${NC} Kembali ke Menu Utama"
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -ne "  ${WHITE}Pilih opsi [1-8 atau 0] : ${NC}"
+    read -r opt
+    
+    case $opt in
+        1|01)
+            echo -e "\n  ${YELLOW}Memulai UDP Custom...${NC}"
+            systemctl start udp-custom > /dev/null 2>&1
+            echo -e "  ${GREEN}Service UDP Custom berhasil dijalankan!${NC}"
+            sleep 2
+            ;;
+        2|02)
+            echo -e "\n  ${YELLOW}Menghentikan UDP Custom...${NC}"
+            systemctl stop udp-custom > /dev/null 2>&1
+            echo -e "  ${GREEN}Service UDP Custom berhasil dihentikan!${NC}"
+            sleep 2
+            ;;
+        3|03)
+            echo -e "\n  ${YELLOW}Merestart UDP Custom...${NC}"
+            systemctl restart udp-custom > /dev/null 2>&1
+            echo -e "  ${GREEN}Service UDP Custom berhasil direstart!${NC}"
+            sleep 2
+            ;;
+        4|04)
+            clear
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e "                 ${CYAN}ISI CONFIG UDP CUSTOM${NC}"
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e ""
+            if [[ -f /etc/udp/config.json ]]; then
+                cat /etc/udp/config.json
+            else
+                echo -e "  ${RED}Config tidak ditemukan! Harap install UDP Custom terlebih dahulu.${NC}"
+            fi
+            echo -e ""
+            print_yellow "══════════════════════════════════════════════════════════"
+            read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+            ;;
+        5|05)
+            if [[ -f /etc/udp/config.json ]]; then
+                nano /etc/udp/config.json
+                echo -e "\n  ${YELLOW}Merestart UDP Custom untuk menerapkan config baru...${NC}"
+                systemctl restart udp-custom > /dev/null 2>&1
+                echo -e "  ${GREEN}Berhasil!${NC}"
+                sleep 2
+            else
+                echo -e "\n  ${RED}Config tidak ditemukan!${NC}"
+                sleep 2
+            fi
+            ;;
+        6|06)
+            clear
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e "                    ${CYAN}LOG UDP CUSTOM${NC}"
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e ""
+            journalctl -u udp-custom --no-pager -n 15
+            echo -e ""
+            print_yellow "──────────────────────────────────────────────────────────"
+            echo -e "  ${YELLOW}Log Auto-Restart (Dari Cron):${NC}"
+            tail -n 5 /tmp/udp-log.txt 2>/dev/null || echo "  Belum ada log restart cron."
+            echo -e ""
+            print_yellow "══════════════════════════════════════════════════════════"
+            read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+            ;;
+        7|07)
+            echo -e "\n  ${YELLOW}Mendeteksi user SSH aktif di VPS...${NC}"
+            sleep 1
+            ssh_users=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd | wc -l)
+            echo -e "  ${CYAN}Ditemukan ${WHITE}$ssh_users${CYAN} User SSH.${NC}"
+            
+            echo -e "  ${YELLOW}Menyinkronkan database user ke protokol UDP...${NC}"
+            systemctl restart udp-custom > /dev/null 2>&1
+            sleep 1
+            echo -e "  ${GREEN}Sinkronisasi Berhasil! Semua user SSH sekarang valid untuk UDP Custom.${NC}"
+            sleep 2
+            ;;
+        8|08)
+            clear
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e "             ${CYAN}USER TERDAFTAR UDP CUSTOM${NC}"
+            print_yellow "══════════════════════════════════════════════════════════"
+            echo -e ""
+            ssh_users=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd | wc -l)
+            echo -e "  ${YELLOW}Total User Memiliki Akses UDP :${NC} ${GREEN}$ssh_users User${NC}"
+            echo -e "  ${WHITE}──────────────────────────────────────────────────${NC}"
+            
+            # Print daftar user dengan rapi
+            if [[ $ssh_users -gt 0 ]]; then
+                awk -F: '$3 >= 1000 && $1 != "nobody" {print "   - " $1}' /etc/passwd
+            else
+                echo -e "   ${RED}Belum ada akun SSH yang terdaftar.${NC}"
+            fi
+            
+            echo -e "  ${WHITE}──────────────────────────────────────────────────${NC}"
+            echo -e ""
+            echo -e "  ${CYAN}💡 Catatan:${NC}"
+            echo -e "  Jika ada akun yang baru dibuat namun gagal login"
+            echo -e "  via UDP Custom, silakan gunakan fitur ${YELLOW}[7] Sync User${NC}"
+            echo -e "  agar database diperbarui secara paksa."
+            echo -e ""
+            print_yellow "══════════════════════════════════════════════════════════"
+            read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+            ;;
+        0|00)
+            clear
+            menu-x
+            exit 0
+            ;;
+        *)
+            echo -e "\n  ${RED}Pilihan tidak valid!${NC}"
+            sleep 1
+            ;;
+    esac
+done

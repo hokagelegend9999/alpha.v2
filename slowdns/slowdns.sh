@@ -21,8 +21,10 @@ fi
 
 if curl -fsSL --max-time 4 "https://id.hokagelegend.net/alpha.v2/slowdns/slowdns.sh" >/dev/null 2>&1; then
     REPO_RAW="${REPO_RAW:-https://id.hokagelegend.net/alpha.v2/slowdns}"
-else
+elif curl -fsSL --max-time 4 "http://103.93.160.162:8081/alpha.v2/slowdns/slowdns.sh" >/dev/null 2>&1; then
     REPO_RAW="${REPO_RAW:-http://103.93.160.162:8081/alpha.v2/slowdns}"
+else
+    REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/hokagelegend9999/alpha.v2/main/slowdns}"
 fi
 RAM_MB=$(awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
 
@@ -34,8 +36,8 @@ echo -e "${CYAN}======================================================${NC}"
 if [ "$RAM_MB" -lt 900 ]; then
     echo -e "${YELLOW}[!] RAM Terdeteksi: ${RAM_MB} MB (Di bawah 1 GB).${NC}"
     echo -e "${YELLOW}[!] Sesuai kebijakan sistem, SlowDNS & HTTP Custom TIDAK diinstall agar VPS tidak kehabisan memori.${NC}"
-    systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
-    systemctl disable slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
+    systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux dnstt-zivpn zivpn-dnstt-bridge server-sldns client-sldns 2>/dev/null || true
+    systemctl disable slowdns dnstt dnstt-xl-bridge slowdns-demux dnstt-zivpn zivpn-dnstt-bridge server-sldns client-sldns 2>/dev/null || true
     exit 0
 fi
 
@@ -184,8 +186,48 @@ HEVUNIT
 }
 install_hev_socks5
 
+install_zivpn_dnstt_bridge() {
+    wget -q -O /usr/local/bin/zivpn-dnstt-bridge.py "${REPO_RAW}/zivpn-dnstt-bridge.py" 2>/dev/null || true
+    if [ -s /usr/local/bin/zivpn-dnstt-bridge.py ]; then
+        chmod 0755 /usr/local/bin/zivpn-dnstt-bridge.py
+        cat > /etc/systemd/system/zivpn-dnstt-bridge.service <<'ZVUNIT'
+[Unit]
+Description=ZIVPN TCP-to-UDP Bridge for dnstt
+After=network.target zivpn.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/local/bin/zivpn-dnstt-bridge.py
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+ZVUNIT
+
+        cat > /etc/systemd/system/dnstt-zivpn.service <<ZVDTUNIT
+[Unit]
+Description=dnstt SlowDNS server for ZIVPN (Loopback 5355)
+After=network.target zivpn-dnstt-bridge.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5355 -mtu 1180 -privkey-file /etc/dnstt/server.key ${NS_DOMAIN} 127.0.0.1:5359
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+ZVDTUNIT
+        systemctl daemon-reload
+        systemctl enable zivpn-dnstt-bridge dnstt-zivpn >/dev/null 2>&1 || true
+        systemctl restart zivpn-dnstt-bridge dnstt-zivpn >/dev/null 2>&1 || true
+    fi
+}
+
 # --- BERSIHKAN KONFIGURASI LAMA & PORT 5300 REDIRECT ---
-systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux server-sldns client-sldns 2>/dev/null || true
+systemctl stop slowdns dnstt dnstt-xl-bridge slowdns-demux dnstt-zivpn zivpn-dnstt-bridge server-sldns client-sldns 2>/dev/null || true
 systemctl disable server-sldns client-sldns 2>/dev/null || true
 rm -f /etc/systemd/system/server-sldns.service /etc/systemd/system/client-sldns.service
 iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
@@ -408,6 +450,7 @@ UNIT
 systemctl daemon-reload
 systemctl enable dnstt slowdns slowdns-demux dnstt-xl-bridge
 systemctl restart slowdns-demux dnstt slowdns dnstt-xl-bridge
+install_zivpn_dnstt_bridge
 
 PUB_KEY=$(cat /root/slowdns/server.pub)
 echo -e "${Green}[OK] SlowDNS Dual-Mode Turbo (MTU 1232 / KCP wnd=512) Berhasil Diinstall!${NC}"

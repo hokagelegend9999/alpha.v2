@@ -1,39 +1,20 @@
 #!/bin/bash
-Green="\e[92;1m"
-RED="\033[31m"
-YELLOW="\033[33m"
-BLUE="\033[36m"
-FONT="\033[0m"
-GREENBG="\033[42;37m"
-REDBG="\033[41;37m"
-OK="${Green}--->${FONT}"
-ERROR="${RED}[ERROR]${FONT}"
-GRAY="\e[1;30m"
-NC='\e[0m'
-red='\e[1;31m'
-green='\e[0;32m'
-DF='\e[39m'
-Bold='\e[1m'
-Blink='\e[5m'
-yell='\e[33m'
-red='\e[31m'
-green='\e[32m'
-blue='\e[34m'
-PURPLE='\e[35m'
-cyan='\e[36m'
-Lred='\e[91m'
-Lgreen='\e[92m'
-Lyellow='\e[93m'
-NC='\e[0m'
+NC='\033[0m'
+RED='\033[0;31m'
 GREEN='\033[0;32m'
 ORANGE='\033[0;33m'
-LIGHT='\033[0;37m'
-grenbo="\e[92;1m"
-red() { echo -e "\\033[32;1m${*}\\033[0m"; }
+CYAN='\033[0;36m'
+WHITE='\033[0;37m'
+BOLD='\033[1m'
+BORDER="${CYAN}"
+y='\033[1;33m' # Kuning terang untuk kompatibilitas
+clear
+
 ipsaya=$(curl -sS ipv4.icanhazip.com)
 data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 date_list=$(date +"%Y-%m-%d" -d "$data_server")
 data_ip="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
+
 checking_sc() {
   useexp=$(wget -qO- $data_ip | grep $ipsaya | awk '{print $3}')
   if [[ $date_list < $useexp ]]; then
@@ -42,48 +23,523 @@ checking_sc() {
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    echo -e ""
-    echo -e "            ${RED}PERMISSION DENIED !${NC}"
-    echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
-    echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
-    echo -e "             \033[0;33mContact Admin :${NC}"
-    echo -e "      ${GREEN}TELEGRAM${NC} https://t.me/hokagelegend1"
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     exit 0
   fi
 }
 checking_sc
 clear
-echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-echo -e "             MENU SHADOWSHOCKS            $NC"
-echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
-echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-echo -e "  ${ORANGE}1.${NC} \033[0;36m Create Account Shadowshocks WS/GRPC${NC}"
-echo -e "  ${ORANGE}2.${NC} \033[0;36m Create Trial Shadowshocks WS/GRPC${NC}"
-echo -e "  ${ORANGE}3.${NC} \033[0;36m Delete Account Shadowsocks WS/GRPC${NC}"
-echo -e "  ${ORANGE}4.${NC} \033[0;36m Renew Shadowsocks Account${NC}"
-echo -e "  ${ORANGE}5.${NC} \033[0;36m Check Shadowsocks login Account${NC}"
-echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
+
+# === FUNGSI GARIS KUNING KOMPATIBEL ===
+print_yellow() {
+    echo -e "${y}$1${NC}"
+}
+# ======================================
+
+line() { echo -e "${BORDER} ╭───────────────────────────────────╮${NC}"; }
+mid()  { echo -e "${BORDER} ├───────────────────────────────────┤${NC}"; }
+close(){ echo -e "${BORDER} ╰───────────────────────────────────╯${NC}"; }
+BACKUP_FILE="/etc/xray/ss_backup"
+
+# =================================================================
+# NEW FEATURE: MANAJEMEN LIMIT IP DEVICE SHADOWSOCKS
+# =================================================================
+limit_ip_menu() {
+    clear
+    print_yellow "╭═══════════════════════════════════╮"
+    print_yellow "│       SET LIMIT IP SHADOWSOCKS    │"
+    print_yellow "╰═══════════════════════════════════╯"
+    echo -e ""
+    data=($(grep '^#ss# ' /etc/xray/config.json | cut -d ' ' -f 2 | sort | uniq))
+    if [[ ${#data[@]} -eq 0 ]]; then
+        echo -e "${RED} Tidak ada user Shadowsocks yang aktif.${NC}"
+        echo -e ""
+        read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali"
+        m-ssws; return
+    fi
+
+    echo -e " Daftar User Shadowsocks Aktif:"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    for ((i=0; i<${#data[@]}; i++)); do
+        current_limit="0 (Unlimited)"
+        [[ -f "/etc/kyt/limit/shadowsocks/ip/${data[$i]}" ]] && current_limit=$(cat "/etc/kyt/limit/shadowsocks/ip/${data[$i]}")
+        printf " %-3s | %-15s | Limit: %s Device\n" "$((i+1))" "${data[$i]}" "$current_limit"
+    done
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    echo -e ""
+    read -p " Pilih Nomor Angka atau Ketik Username: " input_user
+    
+    if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ "$input_user" -le ${#data[@]} ]] && [[ "$input_user" -gt 0 ]]; then
+        user=${data[$((input_user-1))]}
+    else
+        user="$input_user"
+    fi
+
+    if ! grep -q "#ss# $user" /etc/xray/config.json; then
+        echo -e "${RED} Username $user tidak ditemukan di config!${NC}"
+        sleep 1; limit_ip_menu; return
+    fi
+
+    read -p " Masukkan Batas Limit IP Baru (Contoh: 2): " new_limit
+    new_limit=$(echo "$new_limit" | tr -dc '0-9')
+    [[ -z "$new_limit" ]] && new_limit=0
+
+    mkdir -p /etc/kyt/limit/shadowsocks/ip
+    if [[ "$new_limit" -gt 0 ]]; then
+        echo "$new_limit" > "/etc/kyt/limit/shadowsocks/ip/$user"
+        echo -e "${GREEN} Sukses! Limit IP $user disetel ke: $new_limit Perangkat.${NC}"
+    else
+        rm -f "/etc/kyt/limit/shadowsocks/ip/$user"
+        echo -e "${GREEN} Sukses! Limit IP $user disetel ke: Tanpa Batas (Unlimited).${NC}"
+    fi
+    echo -e ""
+    read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali"
+    m-ssws
+}
+
+# =================================================================
+# NEW FEATURE: MANAJEMEN LIMIT QUOTA DATA SHADOWSOCKS
+# =================================================================
+limit_quota_menu() {
+    clear
+    print_yellow "╭═══════════════════════════════════╮"
+    print_yellow "│      SET LIMIT QUOTA SHADOWSOCKS  │"
+    print_yellow "╰═══════════════════════════════════╯"
+    echo -e ""
+    data=($(grep '^#ss# ' /etc/xray/config.json | cut -d ' ' -f 2 | sort | uniq))
+    if [[ ${#data[@]} -eq 0 ]]; then
+        echo -e "${RED} Tidak ada user Shadowsocks yang aktif.${NC}"
+        echo -e ""
+        read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali"
+        m-ssws; return
+    fi
+
+    echo -e " Daftar User Shadowsocks Aktif:"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    for ((i=0; i<${#data[@]}; i++)); do
+        current_q="Unlimited"
+        if [[ -f "/etc/shadowsocks/${data[$i]}" ]]; then
+            q_bytes=$(cat "/etc/shadowsocks/${data[$i]}")
+            [[ "$q_bytes" -gt 0 ]] && current_q="$((q_bytes / 1073741824)) GB"
+        fi
+        printf " %-3s | %-15s | Sisa Quota: %s\n" "$((i+1))" "${data[$i]}" "$current_q"
+    done
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    echo -e ""
+    read -p " Pilih Nomor Angka atau Ketik Username: " input_user
+    
+    if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ "$input_user" -le ${#data[@]} ]] && [[ "$input_user" -gt 0 ]]; then
+        user=${data[$((input_user-1))]}
+    else
+        user="$input_user"
+    fi
+
+    if ! grep -q "#ss# $user" /etc/xray/config.json; then
+        echo -e "${RED} Username $user tidak ditemukan di config!${NC}"
+        sleep 1; limit_quota_menu; return
+    fi
+
+    read -p " Masukkan Batas Kuota Baru dalam GB (Ketik 0 untuk Unlimited): " new_q
+    new_q=$(echo "$new_q" | tr -dc '0-9')
+    [[ -z "$new_q" ]] && new_q=0
+
+    mkdir -p /etc/shadowsocks
+    if [[ "$new_q" -gt 0 ]]; then
+        bytes=$((new_q * 1073741824))
+        echo "$bytes" > "/etc/shadowsocks/$user"
+        echo -e "${GREEN} Sukses! Kuota Data $user disetel ke: $new_q GB.${NC}"
+    else
+        echo "0" > "/etc/shadowsocks/$user"
+        echo -e "${GREEN} Sukses! Kuota Data $user disetel ke: Tanpa Batas (Unlimited).${NC}"
+    fi
+    echo -e ""
+    read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali"
+    m-ssws
+}
+
+restore_ss() {
+    clear
+    print_yellow "╭═══════════════════════════════════╮"
+    print_yellow "│     RESTORE DELETED SHADOWSOCKS   │"
+    print_yellow "╰═══════════════════════════════════╯"
+    echo -e ""
+    if [[ ! -f "$BACKUP_FILE" ]] || [[ ! -s "$BACKUP_FILE" ]]; then
+        echo -e "${RED} No archived users found.${NC}"
+        echo -e ""
+        read -n 1 -s -r -p " Press any key to return"
+        m-ssws
+        return
+    fi
+
+    echo -e " List of archived users:"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    echo -e " No  |  Username  |  Password/Key"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    i=1
+    while IFS=' ' read -r b_user b_pass; do
+        printf " %-3s | %-10s | %s\n" "$i" "$b_user" "${b_pass:0:15}..."
+        i=$((i+1))
+    done < "$BACKUP_FILE"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    
+    read -p " Select Number to Restore (x to cancel): " selection
+    if [[ "$selection" == "x" ]]; then m-ssws; return; fi
+    data_restore=$(sed -n "${selection}p" "$BACKUP_FILE")
+    
+    if [[ -z "$data_restore" ]]; then
+        echo -e "${RED} Invalid selection.${NC}"
+        sleep 1
+        restore_ss
+        return
+    fi
+    user_res=$(echo "$data_restore" | awk '{print $1}')
+    pass_res=$(echo "$data_restore" | awk '{print $2}')
+    if grep -q "#ss# $user_res" /etc/xray/config.json; then
+        echo -e "${RED} User $user_res already exists in active config!${NC}"
+        sed -i "/^$user_res /d" "$BACKUP_FILE"
+        read -n 1 -s -r -p " Press any key to return"
+        m-ssws
+        return
+    fi
+
+    echo -e ""
+    echo -e " Restore User : ${GREEN}$user_res${NC}"
+    echo -e " Original Pass: ${ORANGE}$pass_res${NC}"
+    read -p " Active Duration (Days): " masaaktif
+    exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
+    
+    # Injeksi kembali ke config Xray (menyesuaikan format SS di Xray)
+    sed -i '/#ssws$/a\#ss# '"$user_res $exp"'\
+},{"password": "'""$pass_res""'","method": "aes-128-gcm","email": "'""$user_res""'"}' /etc/xray/config.json
+    
+    sed -i "/^$user_res /d" "$BACKUP_FILE"
+    rm -f /etc/shadowsocks/$user_res
+    mkdir -p /etc/shadowsocks
+    echo -e "### $user_res $exp" >> /etc/shadowsocks/.shadowsocks.db
+
+    systemctl restart xray
+    echo -e ""
+    echo -e "${GREEN} User $user_res successfully restored!${NC}"
+    echo -e " Valid until: $exp"
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to return"
+    m-ssws
+}
+
+xp_ss() {
+    clear
+    print_yellow "╭═══════════════════════════════════╮"
+    print_yellow "│   AUTO DELETE EXPIRED SHADOWSOCKS │"
+    print_yellow "╰═══════════════════════════════════╯"
+    echo -e ""
+    echo -e "\033[0;33m Checking Expired Shadowsocks Users...\033[0m"
+    
+    if [[ ! -f "$BACKUP_FILE" ]]; then touch "$BACKUP_FILE"; fi
+    data=( `cat /etc/xray/config.json | grep '^#ss#' | cut -d ' ' -f 2 | sort | uniq` )
+    now=`date +"%Y-%m-%d"`
+    found=0
+    
+    for user in "${data[@]}"
+    do
+        exp=$(grep -w "^#ss# $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
+        if [[ -z "$exp" ]]; then continue; fi
+
+        d1=$(date -d "$exp" +%s)
+        d2=$(date -d "$now" +%s)
+        
+        if [[ "$d1" -lt "$d2" ]]; then
+            pass_ss=$(cat /etc/xray/config.json | grep -wE "^#ss# $user" -A 3 | grep "password" | awk -F '"' '{print $4}' | head -n 1)
+            if [[ -n "$pass_ss" ]]; then
+                if ! grep -q "^$user " "$BACKUP_FILE"; then
+                    echo "$user $pass_ss" >> "$BACKUP_FILE"
+                    echo -e "${CYAN} [ARCHIVE] User $user saved to recycle bin.${NC}"
+                fi
+            fi
+            echo -e "${RED} [DEL] User $user Expired ($exp).${NC}"
+            
+            user_safe=$(echo "$user" | sed 's/\//\\\//g')
+            sed -i "/^#ss# $user_safe $exp/,/^},{/d" /etc/xray/config.json
+            sed -i "/^#ss# $user_safe $exp/,/^},{/d" /etc/xray/config.json
+            
+            rm -f /etc/kyt/limit/shadowsocks/ip/$user
+            rm -f /etc/shadowsocks/$user
+            found=1
+        fi
+    done
+    
+    if [[ $found -eq 0 ]]; then
+        echo -e "${GREEN} No expired users found.${NC}"
+    else
+        systemctl restart xray
+        echo -e "${GREEN} Cleanup & Archiving Success.${NC}"
+    fi
+    echo -e ""
+    read -n 1 -s -r -p " Press any key to return"
+    m-ssws
+}
+
+# =================================================================
+# NEW FEATURE: EDIT ACCOUNT SHADOWSOCKS
+# =================================================================
+edit_ss() {
+    clear
+    print_yellow "╭═══════════════════════════════════╮"
+    print_yellow "│      EDIT ACCOUNT SHADOWSOCKS     │"
+    print_yellow "╰═══════════════════════════════════╯"
+    echo -e ""
+    
+    data=($(grep '^#ss# ' /etc/xray/config.json | cut -d ' ' -f 2 | sort | uniq))
+    if [[ ${#data[@]} -eq 0 ]]; then
+        echo -e "${RED} Tidak ada user Shadowsocks yang aktif.${NC}"
+        echo -e ""
+        read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali"
+        m-ssws; return
+    fi
+
+    echo -e " Daftar User Shadowsocks Aktif:"
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    for ((i=0; i<${#data[@]}; i++)); do
+        printf " %-3s | %-15s\n" "$((i+1))" "${data[$i]}"
+    done
+    echo -e "${BORDER} ───────────────────────────────────${NC}"
+    echo -e ""
+    read -p " Pilih Nomor Angka atau Ketik Username: " input_user
+    
+    if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ "$input_user" -le ${#data[@]} ]] && [[ "$input_user" -gt 0 ]]; then
+        old_user=${data[$((input_user-1))]}
+    else
+        old_user="$input_user"
+    fi
+
+    if ! grep -q "#ss# $old_user" /etc/xray/config.json; then
+        echo -e "${RED} Username $old_user tidak ditemukan di config!${NC}"
+        sleep 1; edit_ss; return
+    fi
+
+    # MENGAMBIL DATA LAMA
+    old_exp=$(grep -w "^#ss# $old_user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+    old_uuid=$(grep -w "$old_user" -A 3 /etc/xray/config.json | grep "password" | awk -F '"' '{print $4}' | head -n 1)
+    
+    old_quota="0"
+    [[ -f "/etc/shadowsocks/$old_user" ]] && old_quota=$(cat "/etc/shadowsocks/$old_user")
+    old_q_gb="0"
+    [[ "$old_quota" -gt 0 ]] && old_q_gb=$((old_quota / 1073741824))
+    
+    old_limit="0"
+    [[ -f "/etc/kyt/limit/shadowsocks/ip/$old_user" ]] && old_limit=$(cat "/etc/kyt/limit/shadowsocks/ip/$old_user")
+    
+    # MEMULAI PROSES INPUT
+    echo -e "\n ${CYAN}Biarkan kosong dan tekan ENTER jika tidak ingin mengubah data tertentu.${NC}"
+    read -p " Username Baru (Saat ini: $old_user): " user
+    user=${user:-$old_user}
+
+    read -p " Password/Key Baru (Saat ini: $old_uuid) [ketik 'new' utk auto]: " uuid
+    uuid=${uuid:-$old_uuid}
+    if [[ "$uuid" == "new" ]]; then uuid=$(cat /proc/sys/kernel/random/uuid); fi
+
+    read -p " Tambah/Ubah Masa Aktif dlm Hari (Expired saat ini: $old_exp): " masaaktif
+    if [[ -n "$masaaktif" ]]; then
+        masaaktif=$(echo "$masaaktif" | tr -dc '0-9')
+        exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
+    else
+        exp=$old_exp
+        d1=$(date -d "$exp" +%s)
+        d2=$(date -d "$(date +"%Y-%m-%d")" +%s)
+        masaaktif=$(((d1 - d2) / 86400))
+    fi
+
+    read -p " Limit Quota GB (Saat ini: $old_q_gb GB): " Quota
+    Quota=${Quota:-$old_q_gb}
+
+    read -p " Limit IP (Saat ini: $old_limit Device): " iplimit
+    iplimit=${iplimit:-$old_limit}
+
+    # UPDATE CONFIG MENGGUNAKAN SED AGAR AMAN
+    # 1. Update Expired Date
+    sed -i "s/^#ss# $old_user $old_exp/#ss# $old_user $exp/g" /etc/xray/config.json
+    
+    # 2. Update Password (Pastikan spesifik pass lama yg diganti)
+    if [[ "$old_uuid" != "$uuid" ]]; then
+        sed -i "s/$old_uuid/$uuid/g" /etc/xray/config.json
+    fi
+    
+    # 3. Update Username
+    if [[ "$old_user" != "$user" ]]; then
+        sed -i "s/\b$old_user\b/$user/g" /etc/xray/config.json
+        sed -i "s/\b$old_user\b/$user/g" /etc/shadowsocks/.shadowsocks.db 2>/dev/null
+        
+        # Pindahkan file limit & quota
+        [[ -f "/etc/kyt/limit/shadowsocks/ip/$old_user" ]] && mv "/etc/kyt/limit/shadowsocks/ip/$old_user" "/etc/kyt/limit/shadowsocks/ip/$user"
+        [[ -f "/etc/shadowsocks/$old_user" ]] && mv "/etc/shadowsocks/$old_user" "/etc/shadowsocks/$user"
+    fi
+
+    # MENYIMPAN IP LIMIT & QUOTA BARU
+    if [[ $iplimit -gt 0 ]]; then
+        mkdir -p /etc/kyt/limit/shadowsocks/ip
+        echo -e "$iplimit" > "/etc/kyt/limit/shadowsocks/ip/$user"
+    else
+        rm -f "/etc/kyt/limit/shadowsocks/ip/$user"
+    fi
+
+    if [[ $Quota -gt 0 ]]; then
+        d=$((Quota * 1024 * 1024 * 1024))
+        echo "${d}" >"/etc/shadowsocks/${user}"
+    else
+        rm -f "/etc/shadowsocks/${user}"
+    fi
+
+    # Perbarui DB Shadowsocks
+    sed -i "/\b${user}\b/d" /etc/shadowsocks/.shadowsocks.db 2>/dev/null
+    echo "### $user $exp $uuid $Quota $iplimit" >>/etc/shadowsocks/.shadowsocks.db
+
+    # PEMBUATAN FORMAT LINK SHADOWSOCKS
+    domain=$(cat /etc/xray/domain)
+    # Catatan: Standar Xray menggunakan AEAD cipher seperti aes-128-gcm
+    sslink1="ss://$(echo -n "aes-128-gcm:${uuid}" | base64 -w0)@${domain}:443?path=/ss-ws&security=tls&host=${domain}&type=ws#${user}"
+    sslink2="ss://$(echo -n "aes-128-gcm:${uuid}" | base64 -w0)@${domain}:80?path=/ss-ws&security=none&host=${domain}&type=ws#${user}"
+    sslink3="ss://$(echo -n "aes-128-gcm:${uuid}" | base64 -w0)@${domain}:443?mode=multi&security=tls&type=grpc&serviceName=ss-grpc&sni=${domain}#${user}"
+    sslink4="ss://$(echo -n "aes-128-gcm:${uuid}" | base64 -w0)@${domain}:443?path=/ss-up&security=tls&host=${domain}&type=httpupgrade&sni=${domain}#${user}"
+
+    # RESTART SERVICE
+    systemctl restart xray > /dev/null 2>&1
+    systemctl restart nginx > /dev/null 2>&1
+
+    # NOTIFIKASI BOT
+    CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3 2>/dev/null)
+    KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2 2>/dev/null)
+    ISP=$(cat /root/.info/.isp 2>/dev/null)
+    CITY=$(cat /root/.info/.city 2>/dev/null)
+    tnggl=$(date +"%d %b, %Y")
+    expe=$(date -d "$exp" +"%d %b, %Y")
+
+    if [[ -n "$CHATID" && -n "$KEY" ]]; then
+        URL="https://api.telegram.org/bot$KEY/sendMessage"
+        TEXT="<code>☉——————————————————————————☉</code>
+<code> ☘️Edit Xray/Shadowsocks Account☘️</code>
+<code>☉——————————————————————————☉</code>
+<code>Remarks  : ${user}
+Domain   : ${domain}
+Limit Quota: ${Quota} GB
+Limit Ip : ${iplimit} (Device)
+ISP      : ${ISP}
+Location : ${CITY}
+Port TLS : 443
+Port NTLS: 80
+Password : ${uuid}
+Cipher   : aes-128-gcm
+Network  : ws, grpc, upgrade
+Path WS  : /ss-ws
+Path UPG : /ss-up
+Name     : ss-grpc</code>
+<code>☉——————————————————————————☉</code>
+<code> SHADOWSOCKS WS TLS</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${sslink1}</code>
+<code>☉——————————————————————————☉</code>
+<code> SHADOWSOCKS WS NO TLS</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${sslink2}</code>
+<code>☉——————————————————————————☉</code>
+<code> SHADOWSOCKS gRPC</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${sslink3}</code>
+<code>☉——————————————————————————☉</code>
+<code> SHADOWSOCKS HTTPUpgrade</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${sslink4}</code>
+<code>☉——————————————————————————☉</code>
+Aktif Selama   : $masaaktif Hari
+Dibuat Pada    : $tnggl
+Berakhir Pada  : $expe
+<code>☉——————————————————————————☉</code>"
+        KEYBOARD='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
+        curl -s --max-time 10 -X POST "$URL" \
+          -d "chat_id=$CHATID" \
+          -d "disable_web_page_preview=1" \
+          -d "parse_mode=html" \
+          --data-urlencode "text=$TEXT" \
+          -d "reply_markup=$KEYBOARD" >/dev/null
+    fi
+
+    clear
+    echo -e "\033[1;93m☉━━━━━━━━━━━━━━━━━━━━━━━━━━☉\033[0m"
+    echo -e "    🧿 Edit SHADOWSOCKS Success 🧿"
+    echo -e "\033[1;93m☉━━━━━━━━━━━━━━━━━━━━━━━━━━☉\033[0m"
+    echo -e "Remarks          : ${user}"
+    echo -e "Domain           : ${domain}"
+    echo -e "User Quota       : ${Quota} GB"
+    echo -e "Limit Ip         : ${iplimit} IP"
+    echo -e "Isp              : ${ISP}"
+    echo -e "Location         : ${CITY}"
+    echo -e "Port TLS         : 443"
+    echo -e "Port NTLS        : 80"
+    echo -e "Password         : ${uuid}"
+    echo -e "Cipher           : aes-128-gcm"
+    echo -e "Network          : ws, grpc, httpupgrade"
+    echo -e "Path WS          : /ss-ws"
+    echo -e "Path Upgrade     : /ss-up"
+    echo -e "ServiceName      : ss-grpc"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "𝗟𝗜𝗡𝗞 𝗦𝗦 𝗪𝗦 𝗧𝗟𝗦   : \n${sslink1}"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "𝗟𝗜𝗡𝗞 𝗦𝗦 𝗪𝗦 𝗡𝗧𝗟𝗦  : \n${sslink2}"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "𝗟𝗜𝗡𝗞 𝗦𝗦 𝗚𝗥𝗣𝗖     : \n${sslink3}"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "𝗟𝗜𝗡𝗞 𝗦𝗦 𝗨𝗣𝗚𝗥𝗔𝗗𝗘  : \n${sslink4}"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "Aktif Selama   : $masaaktif Hari"
+    echo -e "Dibuat Pada    : $tnggl"
+    echo -e "Berakhir Pada  : $expe"
+    echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo ""
+    read -n 1 -s -r -p "Tekan tombol apa saja untuk kembali ke Menu..."
+    m-ssws
+}
+
+# =================================================================
+# MAIN INTERFACE INTERAKTIF PANEL (LURUS SEMPURNA)
+# =================================================================
 echo -e ""
-read -p "Select From Options [ 1 - 5 ] : " menu
+print_yellow "╭═══════════════════════════════════╮"
+print_yellow "│    XRAY SHADOWSOCKS MANAGEMENT    │"
+print_yellow "╰═══════════════════════════════════╯"
+echo -e ""
+
+line
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "1." "Create Account Shadowsocks"
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "2." "Create Trial Shadowsocks"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "3." "Renew Account Shadowsocks"
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "4." "Delete Account Shadowsocks"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "5." "Check Login Shadowsocks"
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${CYAN}%-29s ${BORDER}│${NC}\n" "6." "Check Detail User"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${RED}%-29s ${BORDER}│${NC}\n" "7." "Auto Delete & Archive Exp"
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${GREEN}%-29s ${BORDER}│${NC}\n" "8." "Restore / Reactivate User"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${YELLOW}%-29s ${BORDER}│${NC}\n" "9." "Set Limit IP Device"
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${YELLOW}%-29s ${BORDER}│${NC}\n" "10." "Set Limit Quota Data"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${GREEN}%-29s ${BORDER}│${NC}\n" "11." "Edit Account Shadowsocks"
+mid
+printf "${BORDER} │ ${ORANGE}%-3s${NC} ${ORANGE}%-29s ${BORDER}│${NC}\n" "x." "Back To Main Menu"
+close
+echo -e ""
+read -p " Select From Options [1-11 or x] : " menu
+
 case $menu in
-1)
-    addss
-    ;;
-2)
-    trialss
-    ;;
-3)
-    delss
-    ;;
-4)
-    renewss
-    ;;
-5)
-    cekss
-    ;;
- 
-*)
-    menu
-    ;;
+1) clear ; addss ;;
+2) clear ; trialss ;;
+3) clear ; renewss ;;
+4) clear ; delss ;;
+5) clear ; cekss ;;
+6) clear ; cek-ss ;;
+7) xp_ss ;;
+8) restore_ss ;;
+9) limit_ip_menu ;;
+10) limit_quota_menu ;;
+11) edit_ss ;;
+x) menu ;;
+*) m-ssws ;;
 esac

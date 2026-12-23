@@ -1,0 +1,286 @@
+#!/bin/bash
+# ==============================================================================
+# FILE: /usr/local/sbin/monitor_ssh_ip
+# FUNGSI: Log Berjalan SSHWS (Multi-Mode: Grouping, Raw Domain, Raw IP)
+# ==============================================================================
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+WHITE='\033[1;37m'
+YELLOW='\033[0;33m'
+NC='\033[0m'
+BOLD='\033[1m'
+
+DB_FILE="/usr/local/sbin/ip_cache.db"
+
+if ! command -v sqlite3 &> /dev/null; then
+    echo -e "${RED}Error: sqlite3 tidak ditemukan. Harap install dengan: apt install sqlite3${NC}"
+    exit 1
+fi
+if ! command -v curl &> /dev/null; then
+    echo -e "${YELLOW}Warning: curl tidak ditemukan. Fallback eksternal tidak akan berfungsi.${NC}"
+fi
+if ! command -v jq &> /dev/null; then
+    echo -e "${YELLOW}Warning: jq tidak ditemukan. Parsing json tidak akan optimal.${NC}"
+fi
+
+sqlite3 "$DB_FILE" "CREATE TABLE IF NOT EXISTS ip_cache (ip TEXT PRIMARY KEY, domain TEXT);" 2>/dev/null
+
+# ==========================================
+# FUNGSI GROUPING DOMAIN 
+# ==========================================
+group_name() {
+    local name="$1"
+    name=$(echo "$name" | tr '[:upper:]' '[:lower:]')
+    
+    if [[ "$name" == *"akamaitechnologies.com"* || "$name" == *"akamai"* ]]; then echo "akamai.net"; return; fi
+    if [[ "$name" == *"alibaba"* ]]; then echo "alibaba.com"; return; fi
+    if [[ "$name" == *"byteplus"* || "$name" == *"bytedance"* || "$name" == *"tiktokcdn.com"* || "$name" == *"tiktokv.com"* || "$name" == *"ibyteimg.com"* || "$name" == *"tiktokcdn-us.com"* || "$name" == *"tiktok.com"* || "$name" == *"tiktok"* ]]; then echo "tiktok.com"; return; fi
+    if [[ "$name" == *"biznet"* ]]; then echo "biznet"; return; fi
+    if [[ "$name" == *"1e100.net"* || "$name" == *"googleusercontent.com"* || "$name" == *"googleapis.com"* || "$name" == *"googlevideo.com"* || "$name" == *"youtube.com"* || "$name" == *"ytimg.com"* || "$name" == *"ggpht.com"* || "$name" == *"gstatic.com"* || "$name" == *"redirector.googlevideo.com"* || "$name" == *".google."* || "$name" == *"google.com"* || "$name" == *"googlevideo"* || "$name" == *"youtube"* || "$name" == *"ytimg"* || "$name" == *"ggpht"* || "$name" == *"gstatic"* || "$name" == *"dns.google"* || "$name" == *"goog"* ]]; then
+        if [[ "$name" == *"youtube"* || "$name" == *"googlevideo"* || "$name" == *"ytimg"* || "$name" == *"ggpht"* || "$name" == *"redirector.googlevideo"* || "$name" =~ rr[0-9] ]]; then
+            echo "youtube.com"; return
+        fi
+        echo "google.com"; return
+    fi
+	# --- Situs Dewasa / Adult Network & CDN ---
+    # Memfilter CDN spesifik, infrastruktur hosting, dan jaringan iklan dewasa
+    if echo "$name" | grep -qE 'cdn77\.com|dataweb|phncdn|xvideos-cdn|xnxx-cdn|jads\.co|juicyads|mindgeek|aylo|bongacams|bngpt|chaturbate|highwebmedia|tube8|redtube|spankbang|eporner|stripchat|strpst|cam4|tsyndicate|xhamster|pornhub|xvideos|xnxx'; then
+        # Tambahkan emoji atau label khusus agar mudah terlihat oleh Admin
+        echo "🔞 Situs Dewasa (Adult CDN)"
+        return
+    fi
+    if [[ "$name" == *"facebook"* || "$name" == *"fbcdn"* || "$name" == *"fbsbx"* || "$name" == *".facebook.com"* || "$name" == *"edge-"* || "$name" == *"whatsapp-chatd-"* || "$name" == *"edge-star-"* || "$name" == *"edge-dgw-"* || "$name" == *"xx-fbcdn"* || "$name" == *"z-m-gateway.facebook"* || "$name" == *"graph.facebook"* || "$name" == *"video.facebook"* || "$name" == *"api.facebook"* || "$name" == *"m.facebook"* || "$name" == *"mobile.facebook"* || "$name" == *"www.facebook"* ]]; then echo "facebook.com"; return; fi
+    if [[ "$name" == *"instagram.com"* || "$name" == *".instagram."* || "$name" == *"cdninstagram"* || "$name" == *"instagram"* ]]; then echo "instagram.com"; return; fi
+    if [[ "$name" == *"whatsapp.net"* || "$name" == *".whatsapp."* || "$name" == *"whatsapp"* ]]; then echo "whatsapp.net"; return; fi
+    if [[ "$name" == *"telegram.org"* || "$name" == *".telegram."* || "$name" == *"telegram"* ]]; then echo "telegram.org"; return; fi
+    if [[ "$name" == *"amazonaws.com"* || "$name" == *".amazonaws."* || "$name" == *"aws."* || "$name" == *"amazon.com"* || "$name" == *"compute.amazonaws"* || "$name" == *"awsglobalaccelerator.com"* || "$name" == *"cloudfront.net"* || "$name" == *"amazon"* || "$name" == *"aws"* ]]; then echo "aws.amazon.com"; return; fi
+    if [[ "$name" == *"cloudflare.com"* || "$name" == *".cloudflare."* || "$name" == *"cloudflare"* ]]; then echo "cloudflare.com"; return; fi
+    
+    if [[ "$name" == *"github"* ]]; then echo "github.com"; return; fi
+    if [[ "$name" == *"twitter"* ]]; then echo "twitter.com"; return; fi
+    if [[ "$name" == *"bing"* ]]; then echo "bing.com"; return; fi
+    if [[ "$name" == *"microsoft"* || "$name" == *"azure"* ]]; then echo "microsoft.com"; return; fi
+    if [[ "$name" == *"apple"* || "$name" == *"icloud"* ]]; then echo "apple.com"; return; fi
+    if [[ "$name" == *"netflix"* ]]; then echo "netflix.com"; return; fi
+    if [[ "$name" == *"spotify"* ]]; then echo "spotify.com"; return; fi
+    if [[ "$name" == *"reddit"* ]]; then echo "reddit.com"; return; fi
+    if [[ "$name" == *"snapchat"* ]]; then echo "snapchat.com"; return; fi
+    if [[ "$name" == *"discord"* ]]; then echo "discord.com"; return; fi
+    if [[ "$name" == *"slack"* ]]; then echo "slack.com"; return; fi
+    if [[ "$name" == *"zoom"* ]]; then echo "zoom.us"; return; fi
+    if [[ "$name" == *"meet.google.com"* || "$name" == *"meet.jitsi"* ]]; then echo "meet.google.com"; return; fi
+    if [[ "$name" == *"one.one.one.one"* || "$name" == *"dns.google"* || "$name" == *"8.8.8.8"* || "$name" == *"1.1.1.1"* || "$name" == *"1.0.0.1"* ]]; then echo "dns"; return; fi
+    if [[ "$name" == *"steam"* ]]; then echo "steampowered.com"; return; fi
+    if [[ "$name" == *"twitch"* ]]; then echo "twitch.tv"; return; fi
+    if [[ "$name" == *"yandex"* ]]; then echo "yandex.com"; return; fi
+    if [[ "$name" == *"mail.ru"* ]]; then echo "mail.ru"; return; fi
+    if [[ "$name" == *"outlook"* || "$name" == *".live.com"* ]]; then echo "outlook.com"; return; fi
+    
+    echo "$name"
+}
+
+# ==========================================
+# FUNGSI LOOKUP IP
+# ==========================================
+lookup_ip() {
+    local ip="$1"
+    local result=""
+    
+    result=$(timeout 1 host "$ip" 2>/dev/null | grep "domain name pointer" | awk '{print $NF}' | sed 's/\.$//')
+    if [[ -n "$result" ]]; then echo "$result"; return; fi
+    
+    result=$(timeout 1 dig -x "$ip" +short 2>/dev/null | head -1)
+    if [[ -n "$result" ]]; then echo "$result"; return; fi
+    
+    if command -v curl &> /dev/null && command -v jq &> /dev/null; then
+        result=$(curl -s "https://ipinfo.io/$ip/json" 2>/dev/null | jq -r '.hostname // .org // .city // ""' 2>/dev/null)
+        if [[ -n "$result" && "$result" != "null" ]]; then
+            echo "$result"
+            return
+        fi
+    fi
+    echo ""
+}
+
+# ==========================================
+# GET DOMAIN (MODE 1: GROUPED)
+# ==========================================
+get_domain_grouped() {
+    local ip="$1"
+    if [[ -n "${ram_cache_group[$ip]}" ]]; then
+        echo "${ram_cache_group[$ip]}"
+        return
+    fi
+
+    local cached=$(sqlite3 "$DB_FILE" "SELECT domain FROM ip_cache WHERE ip='$ip';" 2>/dev/null)
+    if [[ -n "$cached" ]]; then
+        local grouped=$(group_name "$cached")
+        if [[ "$cached" != "$grouped" ]]; then
+            sqlite3 "$DB_FILE" "UPDATE ip_cache SET domain='$grouped' WHERE ip='$ip';" 2>/dev/null
+        fi
+        ram_cache_group[$ip]="$grouped"
+        echo "$grouped"
+        return
+    fi
+
+    local raw=$(lookup_ip "$ip")
+    local grouped=""
+    if [[ -n "$raw" ]]; then
+        grouped=$(group_name "$raw")
+    else
+        grouped="$ip"
+    fi
+
+    sqlite3 "$DB_FILE" "INSERT OR REPLACE INTO ip_cache (ip, domain) VALUES ('$ip', '$grouped');" 2>/dev/null
+    ram_cache_group[$ip]="$grouped"
+    echo "$grouped"
+}
+
+# ==========================================
+# GET DOMAIN (MODE 2: RAW DOMAIN)
+# ==========================================
+get_domain_raw() {
+    local ip="$1"
+    if [[ -n "${ram_cache_raw[$ip]}" ]]; then
+        echo "${ram_cache_raw[$ip]}"
+        return
+    fi
+
+    local raw=$(lookup_ip "$ip")
+    if [[ -z "$raw" ]]; then
+        raw="$ip"
+    fi
+
+    ram_cache_raw[$ip]="$raw"
+    echo "$raw"
+}
+
+# ==========================================
+# ENGINE MONITORING UTAMA
+# ==========================================
+start_monitor() {
+    local mode=$1
+    local mode_name=""
+
+    if [[ "$mode" == "1" ]]; then mode_name="BERDASARKAN GROUP"; fi
+    if [[ "$mode" == "2" ]]; then mode_name="SUBDOMAIN ASLI (TANPA GROUP)"; fi
+    if [[ "$mode" == "3" ]]; then mode_name="KONEKSI ASLI (IP & PORT MENTAH)"; fi
+
+    clear
+    echo -e "${CYAN}==============================================================================================${NC}"
+    echo -e " ${WHITE}MONITORING LOG BERJALAN SSHWS - MODE: ${YELLOW}${mode_name}${NC}"
+    echo -e "${CYAN}==============================================================================================${NC}"
+    printf "${YELLOW}%-15s | %-10s | %-38s | %s${NC}\n" "Username" "Tipe VPN" "Tujuan / Koneksi" "Waktu"
+    echo -e "${CYAN}----------------------------------------------------------------------------------------------${NC}"
+    echo -e "${WHITE}Menunggu log baru... (Tekan Ctrl+C untuk kembali ke menu)${NC}"
+
+    declare -A ram_cache_group
+    declare -A ram_cache_raw
+    declare -A seen_global
+
+    # Tangkap sinyal Ctrl+C untuk kembali ke menu alih-alih keluar
+    trap 'break' SIGINT
+
+    while true; do
+        declare -A dropbear_users
+
+        dropbear_pids=$(ps ax 2>/dev/null | grep "[d]ropbear" | awk '{print $1}')
+        for pid in $dropbear_pids; do
+            log_entry=$(grep -E "dropbear\[$pid\]: (Password|Pubkey) auth succeeded" /var/log/auth.log /var/log/auth.log.1 2>/dev/null | tail -n 1)
+            if [[ -n "$log_entry" ]]; then
+                duser=$(echo "$log_entry" | awk -F'for ' '{print $2}' | awk '{print $1}' | tr -d "'")
+                if [[ -n "$duser" ]]; then
+                    dropbear_users["$pid"]="$duser"
+                fi
+            fi
+        done
+
+        cek_koneksi() {
+            local pid=$1
+            local user=$2
+            local tipe=$3
+            local current_mode=$4
+            
+            koneksi_keluar=$(ss -tnp state established 2>/dev/null | grep "pid=$pid," | awk '{
+                if ($3 !~ /:(22|80|443|109|110|143|444|777|222)$/) { print $4 }
+            }' | grep -vE "^(127\.0\.0\.1|::1|0\.0\.0\.0)")
+            
+            if [[ -n "$koneksi_keluar" ]]; then
+                unik_koneksi=$(echo "$koneksi_keluar" | sort -u)
+                for dest in $unik_koneksi; do
+                    ip_dest="${dest%:*}"
+                    local final_dest=""
+
+                    if [[ "$current_mode" == "1" ]]; then
+                        final_dest=$(get_domain_grouped "$ip_dest")
+                    elif [[ "$current_mode" == "2" ]]; then
+                        final_dest=$(get_domain_raw "$ip_dest")
+                    elif [[ "$current_mode" == "3" ]]; then
+                        final_dest="$dest" # Menampilkan IP dan Port asli
+                    fi
+
+                    local key="${user}|${final_dest}"
+                    if [[ -z "${seen_global["$key"]}" ]]; then
+                        seen_global["$key"]=1
+                        timestamp=$(date "+%Y/%m/%d %H:%M:%S")
+                        printf "${WHITE}%-15s ${NC}| ${GREEN}%-10s ${NC}| ${CYAN}%-38s ${NC}| ${WHITE}%s${NC}\n" "$user" "$tipe" "${final_dest:0:38}" "$timestamp"
+                    fi
+                done
+            fi
+        }
+
+        # OpenSSH
+        for pid in $(ps -eo pid,comm | grep "[s]shd" | awk '{print $1}'); do
+            user=$(ps -o user= -p "$pid" | awk '{print $1}')
+            if [[ "$user" != "root" && "$user" != "sshd" && -n "$user" ]]; then
+                cek_koneksi "$pid" "$user" "OpenSSH" "$mode"
+            fi
+        done
+
+        # Dropbear
+        for pid in "${!dropbear_users[@]}"; do
+            user="${dropbear_users[$pid]}"
+            cek_koneksi "$pid" "$user" "Dropbear" "$mode"
+        done
+
+        sleep 2
+    done
+
+    # Kembalikan perilaku normal Ctrl+C setelah keluar dari loop
+    trap - SIGINT
+    show_menu
+}
+
+# ==========================================
+# MENU UTAMA SSHWS MONITOR
+# ==========================================
+show_menu() {
+    clear
+    echo -e "${CYAN}======================================================${NC}"
+    echo -e " ${BOLD}${WHITE}PILIHAN MODE MONITORING SSHWS${NC}"
+    echo -e "${CYAN}======================================================${NC}"
+    echo -e " ${GREEN}[1]${NC} Monitor Berdasarkan Group (Situs dikelompokkan)"
+    echo -e " ${YELLOW}[2]${NC} Monitor Tanpa Group (Subdomain asli ditampilkan)"
+    echo -e " ${RED}[3]${NC} Monitor Koneksi Asli (Raw IP & Port Tujuan)"
+    echo -e " ${WHITE}[0]${NC} Keluar / Kembali ke Menu Utama"
+    echo -e "${CYAN}======================================================${NC}"
+    echo -n -e "${BOLD}Pilih mode [0-3]: ${NC}"
+    read mode_pilihan
+
+    case $mode_pilihan in
+        1) start_monitor 1 ;;
+        2) start_monitor 2 ;;
+        3) start_monitor 3 ;;
+        0) clear; exit 0 ;;
+        *) 
+            echo -e "${RED}Pilihan tidak valid!${NC}"
+            sleep 1
+            show_menu
+            ;;
+    esac
+}
+
+# Jalankan menu pertama kali
+show_menu

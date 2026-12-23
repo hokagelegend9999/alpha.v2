@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Protocol demultiplexer for SlowDNS upstream (127.0.0.1:5358).
 
-Routes accepted SlowDNS TCP streams by initial client bytes:
-  - TLS ClientHello (0x16 0x03): terminates TLS using hap.pem or xray.crt/key;
-    h2 ALPN routes to Nginx HTTP/2 (127.0.0.1:1013 with PROXY header), else HTTP (127.0.0.1:80).
-  - Plaintext HTTP (GET/POST/HEAD/etc.): forwards to HTTP/WS frontend (127.0.0.1:80).
+Routes each accepted SlowDNS TCP stream based on initial client bytes:
+  - TLS ClientHello (0x16 0x03): terminates TLS with /etc/haproxy/hap.pem
+    preferring ALPN http/1.1 (fallback h2) so WebSocket + TLS works even
+    when clients leave ALPN empty (h2,http/1.1), while h2-only gRPC routes
+    to Nginx HTTP/2 (127.0.0.1:1013 with PROXY header).
+  - Plaintext HTTP (GET/POST/HEAD/etc.): forwards to HAProxy HTTP (127.0.0.1:80).
   - Cleartext HTTP/2 (PRI *): forwards to Nginx HTTP/2 (127.0.0.1:1013).
-  - SOCKS5 greeting (0x05): forwards to hev-socks5-server (127.0.0.1:10800).
-  - SSH- or silent within 2.0s: forwards to OpenSSH (127.0.0.1:22).
+  - SSH- or silent within 250ms: forwards to OpenSSH (127.0.0.1:22).
 """
 import asyncio
 import os
@@ -17,9 +18,7 @@ import ssl
 
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 5358
-HAP_PEM = "/etc/haproxy/hap.pem"
-XRAY_CRT = "/etc/xray/xray.crt"
-XRAY_KEY = "/etc/xray/xray.key"
+CERT_PATH = "/etc/haproxy/hap.pem"
 SSH_TARGET = ("127.0.0.1", 22)
 HTTP_TARGET = ("127.0.0.1", 80)
 H2_TARGET = ("127.0.0.1", 1013)
@@ -45,25 +44,14 @@ _active_tasks = set()
 
 def get_ssl_ctx():
     global _ssl_ctx, _ssl_mtime
-    if os.path.exists(HAP_PEM):
-        mtime = ("hap", os.path.getmtime(HAP_PEM))
-        if _ssl_ctx is None or mtime != _ssl_mtime:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.load_cert_chain(HAP_PEM)
-            ctx.set_alpn_protocols(["http/1.1", "h2"])
-            _ssl_ctx = ctx
-            _ssl_mtime = mtime
-        return _ssl_ctx
-    if os.path.exists(XRAY_CRT) and os.path.exists(XRAY_KEY):
-        mtime = ("xray", os.path.getmtime(XRAY_CRT), os.path.getmtime(XRAY_KEY))
-        if _ssl_ctx is None or mtime != _ssl_mtime:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.load_cert_chain(XRAY_CRT, XRAY_KEY)
-            ctx.set_alpn_protocols(["http/1.1", "h2"])
-            _ssl_ctx = ctx
-            _ssl_mtime = mtime
-        return _ssl_ctx
-    raise FileNotFoundError("No TLS certificate found at /etc/haproxy/hap.pem or /etc/xray/xray.crt")
+    mtime = os.path.getmtime(CERT_PATH)
+    if _ssl_ctx is None or mtime != _ssl_mtime:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(CERT_PATH)
+        ctx.set_alpn_protocols(["http/1.1", "h2"])
+        _ssl_ctx = ctx
+        _ssl_mtime = mtime
+    return _ssl_ctx
 
 
 def set_nodelay(sock):
@@ -71,8 +59,6 @@ def set_nodelay(sock):
         return
     try:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1048576)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1048576)
     except OSError:
         pass
 
@@ -108,7 +94,16 @@ async def peek_client(loop, sock):
     if not ready:
         return b""
     try:
-        return sock.recv(16, socket.MSG_PEEK)
+        data = sock.recv(16, socket.MSG_PEEK)
+        if data is not None and len(data) == 1:
+            await asyncio.sleep(0.05)
+            try:
+                more = sock.recv(16, socket.MSG_PEEK)
+                if more:
+                    data = more
+            except OSError:
+                pass
+        return data
     except BlockingIOError:
         return b""
     except OSError:
@@ -116,7 +111,7 @@ async def peek_client(loop, sock):
 
 
 async def wrap_accepted_socket(loop, sock, ssl_ctx=None):
-    reader = asyncio.StreamReader(limit=524288)
+    reader = asyncio.StreamReader(limit=262144)
     protocol = asyncio.StreamReaderProtocol(reader)
     transport, _ = await loop.connect_accepted_socket(
         lambda: protocol, sock, ssl=ssl_ctx
@@ -146,9 +141,12 @@ async def bridge(c_reader, c_writer, u_reader, u_writer):
     t1 = asyncio.create_task(relay_one(c_reader, u_writer))
     t2 = asyncio.create_task(relay_one(u_reader, c_writer))
     try:
-        _, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+        done, pending = await asyncio.wait(
+            {t1, t2}, return_when=asyncio.FIRST_COMPLETED
+        )
+        # Allow briefly for graceful half-close flush, then cancel leftover direction
         if pending:
-            _, pending = await asyncio.wait(pending, timeout=1.0)
+            done2, pending = await asyncio.wait(pending, timeout=1.0)
         for t in pending:
             t.cancel()
         if pending:
@@ -210,7 +208,7 @@ async def handle_client(loop, client_sock):
             await u_writer.drain()
 
         await bridge(c_reader, c_writer, u_reader, u_writer)
-    except (ConnectionError, OSError, ssl.SSLError, asyncio.CancelledError, FileNotFoundError):
+    except (ConnectionError, OSError, ssl.SSLError, asyncio.CancelledError):
         pass
     except Exception as exc:
         print(f"demux error: {type(exc).__name__}: {exc}", flush=True)

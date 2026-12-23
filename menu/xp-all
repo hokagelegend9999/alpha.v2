@@ -1,0 +1,8 @@
+#!/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+[ -x /usr/local/sbin/delexp ] && /usr/local/sbin/delexp >/dev/null 2>&1 || true
+[ -x /usr/local/sbin/xp-vmess ] && /usr/local/sbin/xp-vmess >/dev/null 2>&1 || true
+[ -x /usr/local/sbin/xp-vless ] && /usr/local/sbin/xp-vless >/dev/null 2>&1 || true
+[ -x /usr/local/sbin/xp-trojan ] && /usr/local/sbin/xp-trojan >/dev/null 2>&1 || true
+[ -x /usr/local/sbin/xp-ss ] && /usr/local/sbin/xp-ss >/dev/null 2>&1 || true
+[ -x /usr/local/sbin/xp-zivpn ] && /usr/local/sbin/xp-zivpn >/dev/null 2>&1 || true

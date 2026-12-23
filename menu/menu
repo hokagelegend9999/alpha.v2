@@ -20,11 +20,24 @@ print_yellow() {
     echo -e "${y}$1${NC}"
 }
 
-IPVPS=$(curl -s ipv4.icanhazip.com)
+IPVPS=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
 ISP=$(cat /root/.info/.isp 2>/dev/null || echo "Unknown ISP")
 CITY=$(cat /root/.info/.city 2>/dev/null || echo "Unknown City")
-NS=$(cat /etc/xray/dns 2>/dev/null)
-domain=$(cat /etc/xray/domain 2>/dev/null)
+domain=$(cat /etc/xray/domain 2>/dev/null || echo "-")
+
+# --- AMBIL DOMAIN NS & KEY UNTUK SLOWDNS ---
+ns_domain=$(cat /root/nsdomain 2>/dev/null | tr -d '[:space:]')
+if [[ -z "$ns_domain" ]]; then
+    ns_domain=$(cat /etc/xray/dns 2>/dev/null | tr -d '[:space:]')
+fi
+if [[ -z "$ns_domain" ]]; then
+    ns_domain="-"
+fi
+slowdns_key=$(cat /root/slowdns/server.pub 2>/dev/null | tr -d '[:space:]')
+if [[ -z "$slowdns_key" ]]; then
+    slowdns_key=$(cat /etc/slowdns/server.pub 2>/dev/null | tr -d '[:space:]')
+fi
+
 RAM=$(free -m | awk 'NR==2 {print $2}')
 LOADCPU=$(top -bn1 | grep "Cpu(s)" | sed "s/.*, *\([0-9.]*\)%* id.*/\1/" | awk '{print 100 - $1"%"}')
 MODEL=$(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')
@@ -33,36 +46,44 @@ DATEVPS=$(date +'%d-%m-%Y')
 TIMEZONE=$(date +'%H-%M-%S')
 SERONLINE=$(uptime -p | cut -d " " -f 2-10000)
 
-clear
-MYIP=$(curl -sS ipv4.icanhazip.com)
+MYIP=$IPVPS
 echo ""
 
 izinsc="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
-USER_DATA=$(curl -s ${izinsc} | grep $MYIP)
+USER_DATA=$(curl -sS ${izinsc} | grep -w "$MYIP" | head -n 1)
 username=$(echo "$USER_DATA" | awk '{print $2}')
 id_telegram=$(echo "$username" | cut -d '|' -f 1)
 user_script=$(echo "$username" | cut -d '|' -f 2)
 valid=$(echo "$USER_DATA" | awk '{print $3}')
-echo "$username" >/usr/bin/user
-echo "$valid" >/usr/bin/e
+echo "$username" >/usr/bin/user 2>/dev/null
+echo "$valid" >/usr/bin/e 2>/dev/null
 oid=$(cat /usr/bin/ver 2>/dev/null)
 exp=$valid
 today=$(date +"%Y-%m-%d")
-d1=$(date -d "$valid" +%s)
-d2=$(date -d "$today" +%s)
-certifacate=$(((d1 - d2) / 86400))
-blink_red='\033[5;31m'
-blink_green='\033[5;32m'
 
-if [[ "$d1" -ge "$d2" ]]; then
+if [[ -n "$valid" ]]; then
+    d1=$(date -d "$valid" +%s 2>/dev/null)
+else
+    d1=0
+fi
+d2=$(date -d "$today" +%s 2>/dev/null)
+
+if [[ -n "$d1" && "$d1" -gt 0 ]]; then
+    certifacate=$(((d1 - d2) / 86400))
+else
+    certifacate=0
+fi
+
+if [[ "$d1" -ge "$d2" && "$d1" -gt 0 ]]; then
     if [[ "$certifacate" -le 7 ]]; then
-        sts="${y}(${NC}${certifacate} Hari${y}) ${blink_red}(Active)${NC}"
+        sts="${y}(${NC}${certifacate} Hari${y}) ${RED}(Active)${NC}"
     else
-        sts="${y}(${NC}${certifacate} Hari${y}) ${blink_green}(Active)${NC}"
+        sts="${y}(${NC}${certifacate} Hari${y}) ${green}(Active)${NC}"
     fi
 else
-    sts="${y}(${NC}0 Hari${y}) ${blink_red}(Expired)${NC}"
+    sts="${y}(${NC}0 Hari${y}) ${RED}(Expired)${NC}"
 fi
+
 tram=$( free -m | awk 'NR==2 {print $2}' )
 uram=$( free -m | awk 'NR==2 {print $3}' )
 fram=$( free -m | awk 'NR==2 {print $4}' )
@@ -83,7 +104,7 @@ is_slowdns=false
 
 if [ -f "/etc/systemd/system/zivpn.service" ]; then is_zivpn=true; fi
 if [ -f "/etc/systemd/system/udp-custom.service" ]; then is_udp=true; fi
-if [ -f "/etc/systemd/system/server-sldns.service" ] || [ -f "/etc/systemd/system/client-sldns.service" ]; then is_slowdns=true; fi
+if [ -f "/etc/systemd/system/server-sldns.service" ] || [ -f "/etc/systemd/system/client-sldns.service" ] || [ -f "/etc/systemd/system/slowdns.service" ] || [ -f "/etc/systemd/system/dnstt.service" ]; then is_slowdns=true; fi
 # ================================
 
 ssh_ws_status=$(systemctl is-active --quiet ws && echo -e "${green}ON ${NC}" || echo -e "${RED}OFF${NC}")
@@ -95,12 +116,13 @@ status_dropbear=$(cek_service dropbear)
 status_udp_custom=$(cek_service udp-custom)
 status_zivpn=$(cek_service zivpn)
 
-if systemctl is-active --quiet server-sldns; then
-    status_slowdns="${green}ON ${NC}"
-elif systemctl is-active --quiet client-sldns; then
+if systemctl is-active --quiet slowdns || systemctl is-active --quiet dnstt || systemctl is-active --quiet server-sldns || systemctl is-active --quiet client-sldns; then
     status_slowdns="${green}ON ${NC}"
 else
     status_slowdns="${RED}OFF${NC}"
+    if ! $is_slowdns; then
+        ns_domain="-"
+    fi
 fi
 
 vla=$(grep -E "^#& " "/etc/xray/config.json" 2>/dev/null | cut -d ' ' -f 2 | sort | uniq | wc -l)
@@ -118,13 +140,18 @@ pad_ssa=$(printf "%-3s" "$ssa")
 echo -e " "
 print_yellow "══════════════════════════════════════════════════════════"
 echo -e "                ${y}AUTOSCRIPT VPS PREMIUM${NC}                "
-print_yellow "           ══════════════════════════════════════════      "
+print_yellow "          ══════════════════════════════════     "
 echo -e " $NC$y System OS    $Blue=$NC $MODEL${NC}"
 echo -e " $NC$y ISP          $Blue=$NC $ISP${NC}"
 echo -e " $NC$y City         $Blue=$NC $CITY${NC}"
 echo -e " $NC$y Uptime       $Blue=$NC $SERONLINE${NC}"
 echo -e " $NC$y Expired      $Blue=$NC $exp $sts${NC}"
 echo -e " $NC$y Domain       $Blue=$NC $domain${NC}"
+echo -e " $NC$y NS Domain    $Blue=$NC $ns_domain${NC}"
+if $is_slowdns; then
+    echo -e " $NC$y SlowDNS Stts $Blue=$NC $status_slowdns${NC}"
+    [[ -n "$slowdns_key" ]] && echo -e " $NC$y SlowDNS Key  $Blue=$NC $slowdns_key${NC}"
+fi
 print_yellow "══════════════════════════════════════════════════════════"
 echo -e "              ${CYAN}INFORMATION ACCOUNT ON VPS${NC}              "
 print_yellow "══════════════════════════════════════════════════════════"
@@ -148,7 +175,6 @@ get_padded_name() {
 }
 
 # === FORMAT TABEL SERVICE DINAMIS & PADAT ===
-# Mengumpulkan semua layanan yang aktif
 srv_names=("SSH" "NGINX" "XRAY" "WS-ePRO" "DROPBEAR" "HAPROXY")
 srv_status=("$status_ssh" "$status_nginx" "$status_xray" "$ssh_ws_status" "$status_dropbear" "$status_haproxy")
 
@@ -156,7 +182,7 @@ if $is_zivpn; then srv_names+=("ZIVPN"); srv_status+=("$status_zivpn"); fi
 if $is_udp; then srv_names+=("UDP-CSTM"); srv_status+=("$status_udp_custom"); fi
 if $is_slowdns; then srv_names+=("SLOWDNS"); srv_status+=("$status_slowdns"); fi
 
-# Mencetak tabel per 3 kolom dengan rapi dari kiri ke kanan
+# Mencetak tabel per 3 kolom
 for ((i=0; i<${#srv_names[@]}; i+=3)); do
     get_padded_name "${srv_names[$i]}"
     c1=" ${y}${REPLY_NAME}${NC}: ${srv_status[$i]}    "
@@ -182,62 +208,85 @@ done
 print_yellow "══════════════════════════════════════════════════════════"
 echo -e "                ${green}ALL FITUR SC TUNNELING${NC}                "
 print_yellow "══════════════════════════════════════════════════════════"
-echo -e "${z}$NC [${RED}01${NC}]$green MENU SSH$NC         $NC${y}│$NC  [${RED}06${NC}]$green MENU TRIAL$NC     ${z} $NC"
-echo -e "${z}$NC [${RED}02${NC}]$green MENU VMESS$NC       $NC${Blue}│$NC  [${RED}07${NC}]$green SPEEDTEST$NC       ${z} $NC"
-echo -e "${z}$NC [${RED}03${NC}]$green MENU VLESS$NC       $NC${RED}│$NC  [${RED}08${NC}]$green MENU UTILITY$NC   ${z} $NC"
-echo -e "${z}$NC [${RED}04${NC}]$green MENU TROJAN$NC      $NC${green}│$NC  [${RED}10${NC}]$green CEK VPS$NC        ${z} $NC"
 
-# === DAFTAR MENU DINAMIS PADAT ===
-# Mengumpulkan menu tambahan yang aktif secara berurutan
-active_ids=(5)
-if $is_slowdns; then active_ids+=(11); fi
-if $is_zivpn; then active_ids+=(12); fi
-if $is_udp; then active_ids+=(13); fi
+# === DAFTAR MENU DINAMIS CANGGIH (MENGISI NOMOR KOSONG) ===
+disp_list=()
+declare -A menu_cmds
+menu_idx=1
 
-# Mencetak menu tambahan per 2 kolom dan memastikan garis lurus
-for ((i=0; i<${#active_ids[@]}; i+=2)); do
-    id_left=${active_ids[$i]}
-    id_right=${active_ids[$i+1]}
+# Fungsi untuk menambahkan menu beserta eksekusinya
+add_menu() {
+    local name="$1"
+    local cmd="$2"
+    local num=$(printf "%02d" $menu_idx)
+    
+    # Hitung padding (16 karakter lebar maksimal nama menu)
+    local pad=$(( 16 - ${#name} ))
+    local spaces=""
+    for ((p=0; p<pad; p++)); do spaces+=" "; done
+    
+    disp_list+=("[${RED}${num}${NC}]${green} ${name}${NC}${spaces}")
+    menu_cmds[$menu_idx]="$cmd"
+    ((menu_idx++))
+}
 
-    case $id_left in
-        5) str_left="[${RED}05${NC}]${green} MENU SSWS${NC}        " ;;
-        11) str_left="[${RED}11${NC}]${green} MENU SLOWDNS${NC}     " ;;
-        12) str_left="[${RED}12${NC}]${green} MENU ZIVPN${NC}       " ;;
-        13) str_left="[${RED}13${NC}]${green} MENU UDP${NC}         " ;;
-    esac
+# Menu Utama (Statis awal urutan 1-10)
+add_menu "MENU SSH" "clear ; m-sshws"
+add_menu "MENU VMESS" "clear ; m-vmess"
+add_menu "MENU VLESS" "clear ; m-vless"
+add_menu "MENU TROJAN" "clear ; m-trojan"
+add_menu "MENU SSWS" "clear ; m-ssws"
+add_menu "MENU TRIAL" "clear ; m-trial"
+add_menu "SPEEDTEST" "clear ; speedtest"
+add_menu "MENU UTILITY" "clear ; menu-x"
+add_menu "REBOOT VPS" "clear ; echo -e \"${green}Rebooting VPS...${NC}\" ; sleep 2 ; reboot"
+add_menu "CEK VPS" "clear ; cek-vps"
 
-    if [[ -z "$id_right" ]]; then
-        str_right="                    " # Pengunci presisi 20 karakter jika kosong
+# Menu Ekstra (Dinamis mengisi nomor 11 dan seterusnya secara otomatis)
+if $is_slowdns; then add_menu "MENU SLOWDNS" "clear ; menu-slowdns"; fi
+if $is_zivpn;   then add_menu "MENU ZIVPN" "clear ; /usr/local/sbin/zivpn-menu"; fi
+if $is_udp;     then add_menu "MENU UDP" "clear ; menu-udp"; fi
+
+# Tambahkan EXIT MENU di paling akhir dengan angka 00
+disp_list+=("[${RED}00${NC}]${green} EXIT MENU${NC}       ")
+menu_cmds[0]="exit"
+
+# Logika Pembelah Kolom (Kiri & Kanan Ke Bawah secara berurutan)
+total_items=${#disp_list[@]}
+half=$(( (total_items + 1) / 2 ))
+
+for ((i=0; i<half; i++)); do
+    left_item="${disp_list[$i]}"
+    right_idx=$(( i + half ))
+    
+    if [[ $right_idx -lt $total_items ]]; then
+        right_item="${disp_list[$right_idx]}"
     else
-        case $id_right in
-            11) str_right="[${RED}11${NC}]${green} MENU SLOWDNS${NC}   " ;;
-            12) str_right="[${RED}12${NC}]${green} MENU ZIVPN${NC}     " ;;
-            13) str_right="[${RED}13${NC}]${green} MENU UDP${NC}       " ;;
-        esac
+        right_item="                     " # 21 spasi penyeimbang
     fi
 
-    echo -e "${z}$NC ${str_left}${NC}${y}│${NC}  ${str_right}${z} $NC"
+    # Mencetak 2 kolom berdampingan
+    echo -e "  ${left_item} ${y}│${NC}  ${right_item}"
 done
-# =================================
+# ==========================================================
 
 print_yellow "══════════════════════════════════════════════════════════"
 echo -e ""
 read -p " PILIH MENU DENGAN CARA KETIK ANGKA : " opt
 echo -e ""
-case $opt in
-1 | 01) clear ; m-sshws ;;
-2 | 02) clear ; m-vmess ;;
-3 | 03) clear ; m-vless ;;
-4 | 04) clear ; m-trojan ;;
-5 | 05) clear ; m-ssws ;;
-6 | 06) clear ; m-trial ;;
-7 | 07) clear ; speedtest ;;
-8 | 08) clear ; menu-x ;;
-10 | 10) clear ; cek-vps ;;
-11 | 11) clear ; menu-slowdns ;;
-12 | 12) clear ; /usr/local/sbin/zivpn-menu ;;
-13 | 13) clear ; menu-udp ;;
-0 | 00) exit ;;
-x) menu ;;
-*) clear ; echo -e ; menu ;;
-esac
+
+# --- EKSEKUSI MENU CERDAS ---
+# Blok ini bertugas membaca angka dan langsung mengeksekusi script yang sesuai
+if [[ "$opt" == "x" || "$opt" == "X" ]]; then
+    menu
+elif [[ "$opt" =~ ^0*[0-9]+$ ]]; then
+    # Menghapus angka nol di depan (misal: '08' menjadi '8') untuk menghindari error oktal bash
+    clean_opt=$(( 10#$opt ))
+    if [[ -n "${menu_cmds[$clean_opt]}" ]]; then
+        eval "${menu_cmds[$clean_opt]}"
+    else
+        clear; echo -e; menu
+    fi
+else
+    clear; echo -e; menu
+fi

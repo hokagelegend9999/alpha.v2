@@ -1,11 +1,6 @@
 #!/bin/bash
-# Menu For Script
-# Edition : Stable Edition V1.0
-# Auther  : 
-# (C) Copyright 2024-2024
-# =========================================
-BIBlack='\033[1;90m'      # Black
-BIRed='\033[1;91m'        # Red
+BIBlack='\033[1;90m'     # Black
+BIRed='\033[1;91m'       # Red
 BIGreen='\033[1;92m'      # Green
 BIYellow='\033[1;93m'     # Yellow
 BIBlue='\033[1;94m'       # Blue
@@ -57,33 +52,36 @@ echo 'echo "Sucsesfully Reboot On $tanggal Time $waktu." >> /root/log-reboot.txt
 echo '/sbin/shutdown -r now' >> /usr/local/bin/reboot_otomatis 
 chmod +x /usr/local/bin/reboot_otomatis
 fi
+
 clear
 echo -e ""
-echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-echo -e "\033[1;93m│$NC\033[42m           MENU MANAGER AUTOREBOOT        $NC"
-echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
-echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-echo -e "\033[1;93m│  ${green}1.${NC} \033[0;36mSet Auto-Reboot 1 Hour Period"
-echo -e "\033[1;93m│  ${green}2.${NC} \033[0;36mSet Auto-Reboot 6 Hour Period"
-echo -e "\033[1;93m│  ${green}3.${NC} \033[0;36mSet Auto-Reboot 12 Hour Period"
-echo -e "\033[1;93m│  ${green}4.${NC} \033[0;36mSet Auto-Reboot 1 Day Period"
-echo -e "\033[1;93m│  ${green}5.${NC} \033[0;36mSet Auto-Reboot 1 Week Period"
-echo -e "\033[1;93m│  ${green}6.${NC} \033[0;36mSet Auto-Reboot 1 Month Period"
-echo -e "\033[1;93m│  ${green}7.${NC} \033[0;36mDeactivate Auto-Reboot"
-echo -e "\033[1;93m│  ${green}8.${NC} \033[0;36mSee Reboot Log"
-echo -e "\033[1;93m│  ${green}9.${NC} \033[0;36mDelete Reboot Log"
-echo -e "\033[1;93m│  $NC "
-echo -e "\033[1;93m│  ${green}0.${NC} \033[0;36mBACK TO EXIT MENU \033[1;32m<\033[1;33m<\033[1;31m<\033[1;31m$NC \E[0m\033[0;34m "
-echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
+echo -e " ${BIPurple}           ❖ MENU MANAGER AUTOREBOOT ❖           ${NC}"
+echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
+echo -e ""
+echo -e "   ${CYAN}[01]${NC} ${GREEN}•${NC} Set Auto-Reboot 1 Hour Period"
+echo -e "   ${CYAN}[02]${NC} ${GREEN}•${NC} Set Auto-Reboot 6 Hour Period"
+echo -e "   ${CYAN}[03]${NC} ${GREEN}•${NC} Set Auto-Reboot 12 Hour Period"
+echo -e "   ${CYAN}[04]${NC} ${GREEN}•${NC} Set Auto-Reboot 1 Day Period"
+echo -e "   ${CYAN}[05]${NC} ${GREEN}•${NC} Set Auto-Reboot 1 Week Period"
+echo -e "   ${CYAN}[06]${NC} ${GREEN}•${NC} Set Auto-Reboot 1 Month Period"
+echo -e "   ${CYAN}[07]${NC} ${RED}•${NC} Deactivate Auto-Reboot"
+echo -e "   ${CYAN}[08]${NC} ${YELLOW}•${NC} See Reboot Log"
+echo -e "   ${CYAN}[09]${NC} ${RED}•${NC} Delete Reboot Log"
+echo -e ""
+echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
+echo -e "   ${RED}[00]${NC} ${ORANGE}•${NC} BACK TO MENU"
+echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
 echo
 read -p " Select menu : " opt
 echo -e ""
 case $opt in
+0 | 00) clear ; menu-x ;;
 1 | 01)
 clear
 echo "59 * * * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m1 Hour Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -91,7 +89,7 @@ autoreboot
 clear
 echo "10 */6 * * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m6 Hour Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -99,7 +97,7 @@ autoreboot
 clear
 echo "10 */12 * * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m12 Hour Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -107,7 +105,7 @@ autoreboot
 clear
 echo "0 0 * * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m1 Day Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -115,7 +113,7 @@ autoreboot
 clear
 echo "10 0 */7 * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m1 Week Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -123,7 +121,7 @@ autoreboot
 clear
 echo "10 0 1 * * root /usr/local/bin/reboot_otomatis" > /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully Set By \e[32m1 Month Period\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
@@ -131,24 +129,21 @@ autoreboot
 clear
 rm -f /etc/cron.d/reboot_otomatis
 echo -e "Auto-Reboot Sucsesfully \e[31mDeactivated ..!\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
 ;;
 8 | 08)
 clear
 if [ ! -e /root/log-reboot.txt ]; then
-	echo "No Activity Found"
-  echo -e "\033[1;93m======================================\033[0m"
-	else 
-	#echo ' LOG REBOOT |'
-	echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-echo -e "\033[1;93m│$NC\033[42m               LOG TIME REBOOT            $NC"
-echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
-	echo -e "\033[1;93m┌──────────────────────────────────────────┐\033[0m"
-cat /root/log-reboot.txt
- echo -e "\033[1;93m└──────────────────────────────────────────┘\033[0m"
- echo -e "\033[1;93m======================================\033[0m"
+    echo "No Activity Found"
+    echo -e "\033[1;93m══════════════════════════════════════\033[0m"
+else 
+    echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
+    echo -e " ${BIPurple}                 LOG TIME REBOOT                 ${NC}"
+    echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
+    cat /root/log-reboot.txt
+    echo -e "\033[1;93m══════════════════════════════════════════════════\033[0m"
 fi
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
@@ -157,13 +152,9 @@ autoreboot
 clear
 echo "" > /root/log-reboot.txt
 echo -e "Auto Reboot Log Sucsesfully \e[31mDeleted ..!\e[0m"
-echo -e "\033[1;93m======================================\033[0m"
+echo -e "\033[1;93m══════════════════════════════════════\033[0m"
 read -n 1 -s -r -p "Press any key to back on menu"
 autoreboot
-;;
-0 | 00)
-clear
-menu
 ;;
 x)
 exit

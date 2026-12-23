@@ -5,8 +5,15 @@ YELLOW="\033[33m"
 BLUE="\033[36m"
 FONT="\033[0m"
 GREENBG="\033[42;37m"
-NS=$( cat /etc/xray/dns )
-PUB=$( cat /etc/slowdns/server.pub )
+
+# --- PERBAIKAN: MEREDAM ERROR PEMBACAAN FILE ---
+NS=$(grep -m1 '^SLOWDNS_DOMAIN=' /root/slowdns/slowdns.env 2>/dev/null | cut -d'"' -f2)
+[[ -z "$NS" ]] && NS=$(cat /root/nsdomain 2>/dev/null)
+[[ -z "$NS" ]] && NS=$(cat /etc/xray/dns 2>/dev/null)
+PUB=$(cat /root/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/dnstt/server.pub 2>/dev/null)
+
 REDBG="\033[41;37m"
 OK="${Green}--->${FONT}"
 ERROR="${RED}[ERROR]${FONT}"
@@ -18,95 +25,107 @@ DF='\e[39m'
 Bold='\e[1m'
 Blink='\e[5m'
 yell='\e[33m'
-red='\e[31m'
-green='\e[32m'
 blue='\e[34m'
 PURPLE='\e[35m'
 cyan='\e[36m'
 Lred='\e[91m'
 Lgreen='\e[92m'
 Lyellow='\e[93m'
-NC='\e[0m'
 GREEN='\033[0;32m'
 ORANGE='\033[0;33m'
 LIGHT='\033[0;37m'
 grenbo="\e[92;1m"
 red() { echo -e "\\033[32;1m${*}\\033[0m"; }
 
-# Getting Telegram Bot Config
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
+# Getting
+CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 3)
+KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 2)
 export TIME="10"
 export URL="https://api.telegram.org/bot$KEY/sendMessage"
-
 clear
+
 # IZIN SCRIPT
-MYIP=$(curl -sS ipv4.icanhazip.com)
+MYIP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
 echo -e "\e[32mloading...\e[0m"
 clear
 
 # Valid Script
-ipsaya=$(curl -sS ipv4.icanhazip.com)
+ipsaya=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
 data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 date_list=$(date +"%Y-%m-%d" -d "$data_server")
 data_ip="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
+
 checking_sc() {
   useexp=$(wget -qO- $data_ip | grep $ipsaya | awk '{print $3}')
   if [[ $date_list < $useexp ]]; then
     echo -ne
   else
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     echo -e ""
     echo -e "            ${RED}PERMISSION DENIED !${NC}"
     echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
     echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
-    echo -e "            \033[0;33mContact Admin :${NC}"
-    echo -e "      ${GREEN}TELEGRAM${NC} @Petarukan_Store"
+    echo -e "             \033[0;33mContact Admin :${NC}"
+    echo -e "       ${GREEN}TELEGRAM${NC} https://t.me/hokagelegend1"
+    echo -e "       ${GREEN}WHATS APP ${NC} 087726917005"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     exit 0
   fi
 }
 checking_sc
-
 clear
+
 mkdir -p /var/lib/kyt /etc/user-create && touch /etc/user-create/user.log
 [ -f /var/lib/kyt/ipvps.conf ] && source /var/lib/kyt/ipvps.conf 2>/dev/null || IP=""
 if [[ "$IP" = "" ]]; then
-  domain=$(cat /etc/xray/domain)
+domain=$(cat /etc/xray/domain 2>/dev/null)
 else
-  domain=$IP
+domain=$IP
 fi
 
-until [[ $user =~ ^[a-zA-Z0-9_]+$ && ${user_EXISTS} == '0' ]]; do
-  echo -e "\033[1;93m☉————————————————————————☉\033[0m"
-  echo -e " CREATE TROJAN ACCOUNT          "
-  echo -e "\033[1;93m☉————————————————————————☉\033[0m"
+# --- PERBAIKAN: IZINKAN KARAKTER STRIP (-) PADA USERNAME ---
+until [[ $user =~ ^[a-zA-Z0-9_-]+$ && ${user_EXISTS} == '0' ]]; do
+echo -e "\033[1;93m☉————————————————————————☉\033[0m"
+echo -e " CREATE TROJAN ACCOUNT          "
+echo -e "\033[1;93m☉————————————————————————☉\033[0m"
 
-  read -rp "User: " -e user
-  user_EXISTS=$(grep -w $user /etc/xray/config.json | wc -l)
+        read -rp "User: " -e user
+        user_EXISTS=$(grep -w $user /etc/xray/config.json | wc -l)
 
-  if [[ ${user_EXISTS} == '1' ]]; then
-    clear
+        if [[ ${user_EXISTS} == '1' ]]; then
+clear
     echo -e "\033[1;93m☉————————————————————————☉\033[0m"
     echo -e " CREATE TROJAN ACCOUNT          "
     echo -e "\033[1;93m☉————————————————————————☉\033[0m"
-    echo ""
-    echo "A client with the specified name was already created, please choose another name."
-    echo ""
-    echo -e "\033[0;34m☉————————————————————————☉\033[0m"
-    read -n 1 -s -r -p "Press any key to back on menu"
-    m-trojan
-  fi
-done
+            echo ""
+            echo "A client with the specified name was already created, please choose another name."
+            echo ""
+            echo -e "\033[0;34m☉————————————————————————☉\033[0m"
+            read -n 1 -s -r -p "Press any key to back on menu"
+            m-trojan
+        fi
+    done
 
-ISP=$(cat /root/.info/.isp)
-CITY=$(cat /root/.info/.city)
+# --- PERBAIKAN: MEREDAM ERROR PEMBACAAN FILE INFO ---
+ISP=$(cat /root/.info/.isp 2>/dev/null || echo "Unknown")
+CITY=$(cat /root/.info/.city 2>/dev/null || echo "Unknown")
 uuid=$(cat /proc/sys/kernel/random/uuid)
+
 read -p "Expired (days): " masaaktif
 read -p "Limit User (GB): " Quota
 read -p "Limit User (IP): " iplimit
+
+# --- PEMBERSIH INPUT (ANTI ERROR WINDOWS) ---
+masaaktif=$(echo "$masaaktif" | tr -dc '0-9')
+Quota=$(echo "$Quota" | tr -dc '0-9')
+iplimit=$(echo "$iplimit" | tr -dc '0-9')
+
+if [ -z "$Quota" ]; then Quota="0"; fi
+if [ -z "$iplimit" ]; then iplimit="0"; fi
+if [ -z "$masaaktif" ]; then masaaktif="1"; fi
+# --------------------------------------------
 
 tgl=$(date -d "$masaaktif days" +"%d")
 bln=$(date -d "$masaaktif days" +"%b")
@@ -116,24 +135,39 @@ tgl2=$(date +"%d")
 bln2=$(date +"%b")
 thn2=$(date +"%Y")
 tnggl="$tgl2 $bln2, $thn2"
-exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
 
-# Add user to config
+# Input to Config.json
+exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
 sed -i '/#trojanws$/a\#! '"$user $exp"'\
 },{"password": "'""$uuid""'","email": "'""$user""'"' /etc/xray/config.json
+
 sed -i '/#trojangrpc$/a\#! '"$user $exp"'\
 },{"password": "'""$uuid""'","email": "'""$user""'"' /etc/xray/config.json
 
-# Link Trojan Akun
-systemctl restart xray
-trojanlink1="trojan://${uuid}@${domain}:443?mode=gun&security=tls&type=grpc&serviceName=trojan-grpc&sni=${domain}#${user}"
-trojanlink="trojan://${uuid}@${domain}:443?path=%2Ftrojan-ws&security=tls&host=${domain}&type=ws&sni=${domain}#${user}"
+sed -i '/#trojanup$/a\#! '"$user $exp"'\
+},{"password": "'""$uuid""'","email": "'""$user""'"' /etc/xray/config.json
 
-# Create user info file
+# --- TAMBAHAN INJEKSI XHTTP ---
+sed -i '/#trojanxhttp$/a\#! '"$user $exp"'\
+},{"password": "'""$uuid""'","email": "'""$user""'"' /etc/xray/config.json
+
+# Restart service
+systemctl restart xray > /dev/null 2>&1
+systemctl restart nginx > /dev/null 2>&1
+service cron restart > /dev/null 2>&1
+
+# Generate Link Trojan
+trojanlink="trojan://${uuid}@${domain}:443?path=%2Ftrojan-ws&security=tls&host=${domain}&type=ws&sni=${domain}#${user}"
+trojanlink1="trojan://${uuid}@${domain}:443?mode=gun&security=tls&type=grpc&serviceName=trojan-grpc&sni=${domain}#${user}"
+trojanlink2="trojan://${uuid}@${domain}:443?path=%2Ftrojan-up&security=tls&host=${domain}&type=httpupgrade&sni=${domain}#${user}"
+trojanlink3="trojan://${uuid}@${domain}:443?mode=auto&security=tls&host=${domain}&type=xhttp&path=%2Ftrojan-xhttp&sni=${domain}#${user}"
+
 cat >/var/www/html/trojan-$user.txt <<-END
 ◇━━━━━━━━━━━━━━━━━◇
    Format For Clash
 ◇━━━━━━━━━━━━━━━━━◇
+# NS Domain  : ${NS}
+# Public Key : ${PUB}
 
 # Format Trojan GO/WS
 
@@ -164,60 +198,93 @@ cat >/var/www/html/trojan-$user.txt <<-END
   network: grpc
   grpc-opts:
     grpc-service-name: trojan-grpc
+
+# Format Trojan HTTPUpgrade
+
+- name: Trojan-$user-HTTPUpgrade
+  type: trojan
+  server: ${domain}
+  port: 443
+  password: ${uuid}
+  udp: true
+  sni: ${domain}
+  skip-cert-verify: true
+  network: httpupgrade
+  httpupgrade-opts:
+    path: /trojan-up
+    headers:
+        Host: ${domain}
+
+# Format Trojan XHTTP
+
+- name: Trojan-$user-XHTTP
+  type: trojan
+  server: ${domain}
+  port: 443
+  password: ${uuid}
+  udp: true
+  sni: ${domain}
+  skip-cert-verify: true
+  network: xhttp
+  xhttp-opts:
+    path: /trojan-xhttp
+    headers:
+        Host: ${domain}
 END
 
-# Prepare Telegram Message
-TEXT="
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔰 TROJAN ACCOUNT INFO 🔰</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔸 Remarks  : ${user}</code>
-<code>🔸 Domain   : ${domain}</code>
-<code>🔸 ISP      : ${ISP}</code>
-<code>🔸 City     : ${CITY}</code>
-<code>🔸 Quota    : ${Quota} GB</code>
-<code>🔸 IP Limit : ${iplimit}</code>
-<code>🔸 Port     : 443</code>
-<code>🔸 Password : ${uuid}</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔰 WS TLS Link 🔰</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>${trojanlink}</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔰 gRPC Link 🔰</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>${trojanlink1}</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔰 OpenClash Format 🔰</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>https://${domain}:81/trojan-$user.txt</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔰 Active Period 🔰</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-<code>🔸 Created  : $tnggl</code>
-<code>🔸 Expired  : $expe</code>
-<code>◇━━━━━━━━━━━━━━━━━◇</code>
-"
+# Text for Telegram Bot
+TEXT="<code>☉——————————————————————————☉</code>
+<code> ☘️Xray/Trojan Account☘️</code>
+<code>☉——————————————————————————☉</code>
+<code>Remarks   : ${user}
+Domain    : ${domain}
+Limit Quota : ${Quota} GB
+Limit Ip  : ${iplimit} (Device)
+ISP       : ${ISP}
+Location  : ${CITY}
+Port TLS  : 400-900
+id        : ${uuid}
+Security  : auto
+network   : ws, grpc, upgrade, xhttp
+Path WS   : /trojan-ws
+Path UPG  : /trojan-up
+Path XHTTP: /trojan-xhttp
+Name      : trojan-grpc
+NS Domain : ${NS}
+Public Key: ${PUB}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN WS</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN gRPC</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink1}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN HTTPUpgrade</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink2}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN XHTTP</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink3}</code>
+<code>☉——————————————————————————☉</code>
+Format OpenClash : https://${domain}:81/trojan-$user.txt
+<code>☉——————————————————————————☉</code>
+Aktif Selama   : $masaaktif Hari
+Dibuat Pada    : $tnggl
+Berakhir Pada  : $expe
+<code>☉——————————————————————————☉</code>"
 
-# Encode message for URL
-TEXT_ENCODED=$(echo "$TEXT" | sed -e 's/&/%26/g' -e 's/=/%3D/g' -e 's/?/%3F/g')
-
-# Send to Telegram
-curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT_ENCODED&parse_mode=html" $URL >/dev/null
-
-# Restart services
-systemctl reload xray
-systemctl reload nginx
-service cron restart
-
-# Setup quota and IP limit
 if [ ! -e /etc/trojan ]; then
   mkdir -p /etc/trojan
 fi
 
 if [[ $iplimit -gt 0 ]]; then
-  mkdir -p /etc/hokage/limit/trojan/ip
-  echo -e "$iplimit" > /etc/hokage/limit/trojan/ip/$user
+mkdir -p /etc/kyt/limit/trojan/ip
+echo -e "$iplimit" > /etc/kyt/limit/trojan/ip/$user
+else
+echo > /dev/null
 fi
 
 if [ -z ${Quota} ]; then
@@ -230,45 +297,58 @@ d=$((${c} * 1024 * 1024 * 1024))
 if [[ ${c} != "0" ]]; then
   echo "${d}" >/etc/trojan/${user}
 fi
-
-# Update user database
-DATADB=$(cat /etc/trojan/.trojan.db | grep "^###" | grep -w "${user}" | awk '{print $2}')
+DATADB=$(cat /etc/trojan/.trojan.db 2>/dev/null | grep "^###" | grep -w "${user}" | awk '{print $2}')
 if [[ "${DATADB}" != '' ]]; then
   sed -i "/\b${user}\b/d" /etc/trojan/.trojan.db
 fi
 echo "### ${user} ${exp} ${uuid} ${Quota} ${iplimit}" >>/etc/trojan/.trojan.db
 
-# Display user info
+# --- PERBAIKAN PENGIRIMAN NOTIFIKASI TELEGRAM (DENGAN TOMBOL) ---
+KEYBOARD='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
+
+curl -s --max-time $TIME -X POST "$URL" \
+  -d "chat_id=$CHATID" \
+  -d "disable_web_page_preview=1" \
+  -d "parse_mode=html" \
+  --data-urlencode "text=$TEXT" \
+  -d "reply_markup=$KEYBOARD" >/dev/null
+
+# Output to Terminal
 clear
 echo -e ""
 echo -e "\033[1;93m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🧿 TROJAN ACCOUNT CREATED 🧿" | tee -a /etc/user-create/user.log
+echo -e "🧿Status Create TROJAN Succes🧿          " | tee -a /etc/user-create/user.log
 echo -e "\033[1;93m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔸 Remarks  : ${user}" | tee -a /etc/user-create/user.log
-echo -e "🔸 Domain   : ${domain}" | tee -a /etc/user-create/user.log
-echo -e "🔸 Quota    : ${Quota} GB" | tee -a /etc/user-create/user.log
-echo -e "🔸 IP Limit : ${iplimit} IP" | tee -a /etc/user-create/user.log
-echo -e "🔸 ISP      : ${ISP}" | tee -a /etc/user-create/user.log
-echo -e "🔸 City     : ${CITY}" | tee -a /etc/user-create/user.log
-echo -e "🔸 Port     : 443" | tee -a /etc/user-create/user.log
-echo -e "🔸 Password : ${uuid}" | tee -a /etc/user-create/user.log
-echo -e "🔸 Path     : /trojan-ws" | tee -a /etc/user-create/user.log
-echo -e "🔸 Service  : trojan-grpc" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔰 WS TLS LINK:" | tee -a /etc/user-create/user.log
-echo -e "${trojanlink}" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔰 gRPC LINK:" | tee -a /etc/user-create/user.log
-echo -e "${trojanlink1}" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔰 OpenClash Format:" | tee -a /etc/user-create/user.log
-echo -e "https://${domain}:81/trojan-$user.txt" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔰 Active Period:" | tee -a /etc/user-create/user.log
-echo -e "🔸 Created  : $tnggl" | tee -a /etc/user-create/user.log
-echo -e "🔸 Expired  : $expe" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉————————————————————————☉\033[0m" | tee -a /etc/user-create/user.log
-echo -e "\033[0;34m☉ TERIMAKASIH SUDAH BERBELANJA DI PETARUKAN STORE☉\033[0m" | tee -a /etc/user-create/user.log
-
-read -p "Press any key to back to menu"
+echo -e "Remarks          : ${user}"  | tee -a /etc/user-create/user.log
+echo -e "Host/IP          : ${domain}" | tee -a /etc/user-create/user.log
+echo -e "User Quota       : ${Quota} GB" | tee -a /etc/user-create/user.log
+echo -e "User Ip          : ${iplimit} IP" | tee -a /etc/user-create/user.log
+echo -e "ISP              : ${ISP}" | tee -a /etc/user-create/user.log
+echo -e "City             : ${CITY}" | tee -a /etc/user-create/user.log
+echo -e "Port             : 400-900"  | tee -a /etc/user-create/user.log
+echo -e "Key              : ${uuid}"  | tee -a /etc/user-create/user.log
+echo -e "Network          : ws, grpc, httpupgrade, xhttp" | tee -a /etc/user-create/user.log
+echo -e "Path WS          : /trojan-ws" | tee -a /etc/user-create/user.log
+echo -e "Path Upgrade     : /trojan-up" | tee -a /etc/user-create/user.log
+echo -e "Path XHTTP       : /trojan-xhttp" | tee -a /etc/user-create/user.log
+echo -e "ServiceName      : trojan-grpc"  | tee -a /etc/user-create/user.log
+echo -e "NS Domain        : ${NS}"  | tee -a /etc/user-create/user.log
+echo -e "Public Key       : ${PUB}"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "🧿Link WS          : ${trojanlink}"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "🧿Link GRPC        : ${trojanlink1}"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "🧿Link UPGRADE     : ${trojanlink2}"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "🧿Link XHTTP       : ${trojanlink3}"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "Format OpenClash  : https://${domain}:81/trojan-$user.txt"  | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo -e "Aktif Selama     : $masaaktif Hari" | tee -a /etc/user-create/user.log
+echo -e "Dibuat Pada      : $tnggl" | tee -a /etc/user-create/user.log
+echo -e "Berakhir Pada    : $expe" | tee -a /etc/user-create/user.log
+echo -e "\033[0;34m☉————————————————————————☉\033[0m"  | tee -a /etc/user-create/user.log
+echo ""  | tee -a /etc/user-create/user.log
+read -p "Enter Back To Menu"
 menu

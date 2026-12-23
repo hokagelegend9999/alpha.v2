@@ -1,181 +1,271 @@
 #!/bin/bash
-ISP=$(cat /etc/xray/isp)
-CITY=$(cat /etc/xray/city)
-domain=$(cat /etc/xray/domain)
-
-ungu="\033[0;35m"
-bc="\033[5;36m"
-y="\033[0;33m"
-NC="\033[0m"
-
-# // Izin IP
-url_izin="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
-ipsaya=$(curl -sS ipv4.icanhazip.com)
-data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
-date_list=$(date +"%Y-%m-%d" -d "$data_server")
-checking_sc() {
-  useexp=$(wget -qO- $url_izin | grep $ipsaya | awk '{print $3}')
-  if [[ $date_list < $useexp ]]; then
-    echo -ne
-  else
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    echo -e ""
-    echo -e "            ${RED}PERMISSION DENIED !${NC}"
-    echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
-    echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
-    echo -e "             \033[0;33mContact Admin :${NC}"
-    echo -e "      \033[0;36mTelegram${NC} https://t.me/hokagelegend1"
-    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-    exit
-  fi
-}
-checking_sc
-
-function garis() {
-echo -e "${y} ────────────────────────────────────────────${NC}"
-}
-
-function Credit_Sc() {
-sleep 1
-echo -e ""
-garis 
-echo -e "${ungu}      Terimakasih sudah menggunakan-"
-echo -e "        Script premium byHokage Center"
-garis
-echo -e ""
-exit 0
-}
-
-function LOGO() {
 clear
-echo -e ""
-garis
-echo -e "${ungu}           Hokage Store TUNNELING            "
-garis
-echo -e ""
-}
 
-clear
-garis
-echo -e "${ungu}         CREATE SSH/OVPN ACCOUNT         ${NC}"
-garis
-echo -e "${ungu} Input Number for expired${NC}"
-echo -e ""
-echo -e "${ungu} Example: 1 for 1 minutes${NC}"
-echo -e ""
-read -p " Sett Expired [minutes]: " timer
+# =================================================================
+# INISIALISASI VARIABEL & WARNA
+# =================================================================
+NC='\e[0m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'
+CYAN='\033[0;36m'
+LIGHT='\033[0;37m'
+BOLD='\033[1m'
+YELLOW='\033[1;93m'
 
-user=Trial`</dev/urandom tr -dc 0-9 | head -c5`
-masaaktif=1
+MYIP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+ISP=$(cat /root/.info/.isp 2>/dev/null || echo "Unknown ISP")
+CITY=$(cat /root/.info/.city 2>/dev/null || echo "Unknown City")
+domain=$(cat /etc/xray/domain 2>/dev/null || echo "domain.com")
+
+# =================================================================
+# GET DATA TELEGRAM BOT
+# =================================================================
+CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 3)
+KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 2)
+
+echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+echo -e "\e[92;1m           ☁️ CREATE TRIAL SSH ☁️          \e[0m"
+echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+echo -e " Input batas waktu expired (Dalam Menit)"
+echo -e " Contoh: 60 (Untuk 1 Jam)"
+echo -e " Ketik ${RED}x${NC} untuk membatalkan dan kembali ke Menu"
+echo -e ""
+
+while true; do
+    echo -ne " ${GREEN}Waktu Trial [menit] : ${NC}"
+    read timer
+    
+    # --- FUNGSI KELUAR / EXIT ---
+    if [[ "$timer" == "x" || "$timer" == "X" ]]; then
+        clear
+        m-sshws
+        exit 0
+    fi
+    
+    if [[ "$timer" =~ ^[0-9]+$ ]]; then
+        break
+    else
+        echo -e " ${RED}[!] Error: Input harus berupa angka atau 'x' untuk keluar!${NC}"
+    fi
+done
+
+# --- GENERATE USER & PASS ---
+Login=Trial`</dev/urandom tr -dc 0-9 | head -c4`
 Pass=1
+iplimit=1
+Quota="1"
 
-tgl=$(date -d "$masaaktif days" +"%d")
-bln=$(date -d "$masaaktif days" +"%b")
-thn=$(date -d "$masaaktif days" +"%Y")
-expe="$tgl $bln, $thn"
-tgl2=$(date +"%d")
-bln2=$(date +"%b")
-thn2=$(date +"%Y")
-tnggl="$tgl2 $bln2, $thn2"
-useradd -e `date -d "$masaaktif days" +"%Y-%m-%d"` -s /bin/false -M $user
-expi="$(chage -l $user | grep "Account expires" | awk -F": " '{print $2}')"
-echo -e "$Pass\n$Pass\n"|passwd $user &> /dev/null
-hariini=`date -d "0 days" +"%Y-%m-%d"`
-expi=`date -d "$masaaktif days" +"%Y-%m-%d"`
+# --- 1. PROSES SYSTEM & SSH ---
+# Set expire 1 hari agar tidak expired duluan di sistem Linux
+useradd -e `date -d "1 days" +"%Y-%m-%d"` -s /bin/false -M $Login
+echo -e "$Pass\n$Pass\n"|passwd $Login &> /dev/null
 
-DATADB=$(cat /etc/ssh/.ssh.db | grep "^#ssh#" | grep -w "${user}" | awk '{print $2}')
-if [[ "${DATADB}" != '' ]]; then
-  sed -i "/\b${user}\b/d" /etc/ssh/.ssh.db
+# Limit IP SSH
+mkdir -p /etc/kyt/limit/ssh/ip
+echo -e "$iplimit" > /etc/kyt/limit/ssh/ip/$Login
+
+# Quota SSH (1 GB dalam bytes)
+d=$((1 * 1024 * 1024 * 1024))
+if [ ! -d /etc/ssh ]; then mkdir -p /etc/ssh; fi
+echo "${d}" >/etc/ssh/${Login}
+
+# Database SSH 
+expe=$(date -d "+${timer} minutes" +"%d %b %Y, %H:%M")
+tnggl=$(date +"%d %b %Y")
+
+if [ -f /etc/ssh/.ssh.db ]; then
+    sed -i "/\b${Login}\b/d" /etc/ssh/.ssh.db
 fi
-echo "#ssh# ${user} ${Pass} ${expe}" >>/etc/ssh/.ssh.db
-clear
+echo "#ssh# ${Login} ${Pass} ${Quota} ${iplimit} ${expe}" >>/etc/ssh/.ssh.db
 
-cat > /var/www/html/ssh-$user.txt <<-END
-───────────────────
-Format SSH OVPN Account
-───────────────────
-Username         : $user
-Password         : $Pass
-───────────────────
-IP               : $IP
-Host             : $domain
-Port OpenSSH     : 22
-Port Dropbear    : 143, 109
-Port Dropbear WS : 443, 109
-Port SSH UDP     : 1-65535
-Port SSL/TLS     : 400-900
-Port OVPN WS SSL : 443
-Port OVPN SSL    : 443
-Port OVPN TCP    : 1194
-Port OVPN UDP    : 2200
-BadVPN UDP       : 7100, 7300, 7300
-Port SSH WS      : 80, 8080, 8880, 2052, 2082, 2086
-Port SSH WS SSL  : 443, 8443, 2053, 2083
-───────────────────
-Active During    : $masaaktif Hari
-Created          : $tnggl
-Expired          : $expe
-───────────────────
-Payload Websocket NTLS: 
-GET / HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]
-───────────────────
-Payload Websocket TLS: 
-GET wss://bug.com/ HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]
-───────────────────
-Payload Enhanced:
-PATCH / HTTP/1.1[crlf]Host: [host][crlf]Host: bug.com[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]
-───────────────────
-OVPN Download : https://$domain:81/
-───────────────────
+# Limit Device Security
+echo "${Login} hard maxlogins ${iplimit}" >> /etc/security/limits.conf
 
+# --- 2. PENJADWALAN HAPUS TRIAL (AUTO-KILL SCRIPT) ---
+if ! command -v tmux &> /dev/null; then apt-get install tmux -y >/dev/null 2>&1; fi
+
+# Membuat script autokill unik untuk user ini
+AUTOKILL_SCRIPT="/usr/local/sbin/autokill-${Login}.sh"
+cat > $AUTOKILL_SCRIPT <<-END
+#!/bin/bash
+# Hapus user dari sistem
+userdel -f ${Login} &>/dev/null
+
+# Bersihkan file konfigurasi dan limit
+rm -f /etc/ssh/${Login}
+rm -f /etc/kyt/limit/ssh/ip/${Login}
+sed -i "/^#ssh# ${Login} /d" /etc/ssh/.ssh.db
+sed -i "/^${Login} hard maxlogins/d" /etc/security/limits.conf
+rm -f /var/www/html/ssh-${Login}.txt
+
+# Kirim Notifikasi Expired ke Telegram dengan Tombol
+MSG="<b>⏳ TRIAL EXPIRED & DELETED</b>
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+👤 <b>Username:</b> <code>${Login}</code>
+⏱ <b>Waktu:</b> Habis (${timer} Menit)
+🗑 <b>Status:</b> Dihapus Otomatis
+━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+KEYBOARD='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
+
+curl -s --max-time 10 -X POST "https://api.telegram.org/bot${KEY}/sendMessage" \\
+    -d chat_id="${CHATID}" \\
+    --data-urlencode text="\$MSG" \\
+    -d parse_mode="html" \\
+    --data-urlencode reply_markup="\$KEYBOARD" >/dev/null 2>&1
+
+# Bersihkan jejak cron dan script autokill
+rm -f /etc/cron.d/trialssh-${Login}
+rm -f $AUTOKILL_SCRIPT
 END
+chmod +x $AUTOKILL_SCRIPT
 
-cat> /etc/cron.d/trialssh-${user} << END
+# A. Eksekusi via Tmux untuk penghapusan real-time sesuai menit
+sleep_time=$((${timer} * 60))
+tmux new-session -d -s "TRIAL-${Login}" "sleep ${sleep_time} && $AUTOKILL_SCRIPT"
+
+# B. Backup eksekusi via Cron (Jaga-jaga jika VPS reboot)
+EXP_MIN=$(date -d "+${timer} minutes" +"%M")
+EXP_HOR=$(date -d "+${timer} minutes" +"%H")
+EXP_DOM=$(date -d "+${timer} minutes" +"%d")
+EXP_MON=$(date -d "+${timer} minutes" +"%m")
+
+cat > /etc/cron.d/trialssh-${Login} << END
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-*/${timer} * * * * root /usr/local/sbin/z9dtrial ssh ${user} ${timer}
+${EXP_MIN} ${EXP_HOR} ${EXP_DOM} ${EXP_MON} * root $AUTOKILL_SCRIPT
+END
+service cron reload >/dev/null 2>&1
+
+# --- 3. OUTPUT FILE TXT (HTML) ---
+cat > /var/www/html/ssh-$Login.txt <<-END
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+✨ HOKAGE LEGEND TRIAL ACCOUNT ✨
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+👤 Username     : $Login
+🔑 Password     : $Pass
+🌐 Domain       : $domain
+📱 Limit IP     : 1 Device
+📈 Quota        : 1 GB
+
+⚙️ PORT SETTINGS
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+🛡 OpenSSH      : 22, 80, 443
+🛡 Dropbear     : 109, 143, 443
+🛡 SSH UDP      : 1-65535
+🛡 SSH WS       : 80, 8080, 8880, 2086, 2095
+🔒 SSH SSL WS   : 443
+🔒 SSL/TLS      : 400-900, 443
+🔒 OVPN WS SSL  : 443
+🔒 OVPN SSL/TCP : 443, 1194
+🚀 OVPN UDP     : 2200
+🚀 BadVPN UDP   : 7100, 7200, 7300
+
+🔗 FORMAT PAYLOAD & LINK
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+UDP   : $domain:1-65535@$Login:$Pass
+WS    : $domain:80@$Login:$Pass
+SSL   : $domain:443@$Login:$Pass
+
+Payload WS :
+GET / HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]
+
+OVPN Config : https://$domain:81/
+
+📊 ACCOUNT DETAILS
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+⏳ Aktif Selama : $timer Menit (TRIAL)
+📅 Dibuat Pada  : $tnggl
+⌛ Berakhir     : $expe
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 END
 
-echo -e " Creating user...."
-echo -ne "Please wait... "
-load
+# --- 4. OUTPUT TELEGRAM BOT ---
+TEXT="<b>✨ TRIAL ACCOUNT CREATED ✨</b>
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+👤 <b>Username :</b> <code>$Login</code>
+🔑 <b>Password :</b> <code>$Pass</code>
+🌐 <b>Domain   :</b> <code>$domain</code>
+📱 <b>Limit IP :</b> <code>1 Device</code>
+📈 <b>Quota    :</b> <code>1 GB</code>
 
+<b>⚙️ PORT SETTINGS</b>
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+🛡 <b>OpenSSH  :</b> <code>22, 80, 443</code>
+🛡 <b>Dropbear :</b> <code>109, 143, 443</code>
+🛡 <b>SSH UDP  :</b> <code>1-65535</code>
+🛡 <b>SSH WS   :</b> <code>80, 8080, 8880, 2086</code>
+🔒 <b>SSH SSL  :</b> <code>443</code>
+🔒 <b>OVPN TCP :</b> <code>1194, 443</code>
+🚀 <b>OVPN UDP :</b> <code>2200</code>
+
+<b>🔗 FORMAT & PAYLOAD</b>
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+<b>UDP:</b> <code>$domain:1-65535@$Login:$Pass</code>
+<b>WS :</b> <code>$domain:80@$Login:$Pass</code>
+<b>SSL:</b> <code>$domain:443@$Login:$Pass</code>
+
+<b>Payload:</b> <code>GET / HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]</code>
+
+<b>OVPN Config:</b> https://$domain:81/
+<b>Save Link:</b> https://$domain:81/ssh-$Login.txt
+
+<b>📊 ACCOUNT DETAILS</b>
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰
+⏳ <b>Aktif    :</b> <code>$timer Menit (TRIAL)</code>
+📅 <b>Dibuat   :</b> <code>$tnggl</code>
+⌛ <b>Berakhir :</b> <code>$expe</code>
+━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+KEYBOARD_CREATE='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
+
+# Eksekusi dengan --data-urlencode agar aman
+curl -s --max-time 10 -X POST "https://api.telegram.org/bot${KEY}/sendMessage" \
+    -d chat_id="${CHATID}" \
+    -d disable_web_page_preview="true" \
+    --data-urlencode text="$TEXT" \
+    -d parse_mode="html" \
+    --data-urlencode reply_markup="$KEYBOARD_CREATE" >/dev/null 2>&1
+
+# --- 5. OUTPUT TERMINAL ---
 clear
-garis
-echo -e " ${ungu}           SSH/OVPN ACCOUNT             ${NC}"
-garis
-echo -e " Username         : $user "
-echo -e " Password         : $Pass "
-garis
-echo -e " Host/IP          : $domain"
-echo -e " Port OpenSSH     : 22"
-echo -e " Port SSH UDP     : 1-65535"
-echo -e " Port Dropbear    : 143, 109"
-echo -e " Port SSL/TLS     : 443"
-echo -e " Port OVPN WS SSL : 443"
-echo -e " Port OVPN SSL    : 443"
-echo -e " Port OVPN TCP    : 443, 1194"
-echo -e " Port OVPN UDP    : 2200"
-echo -e " BadVPN           : 7100 - 7500"
-echo -e " Port SSH NTLS    : 80, 8080, 8880, 2052, 2082"
-echo -e " Port SSH TLS     : 443, 8443, 2053"
-garis
-echo -e " OVPN Download    : https://$domain:81/"
-garis
-echo -e " Save Link Account: https://$domain:81/ssh-$user.txt"
-garis
-echo -e " Payload WS NTLS  :"
-echo -e " GET / HTTP/1.1[crlf]host: ${domain}[crlf]Upgrade: Websocket[crlf][crlf]"
-garis
-echo -e " Payload WS TLS   :"
-echo -e " GET http://bug.con/ HTTP/1.1[crlf]host: ${domain}[crlf]Upgrade: Websocket[crlf][crlf]"
-garis
-echo -e " Payload ENHANCED :"
-echo -e " PATCH / HTTP/1.1[crlf]Host: ${domain}[crlf]Host: bug.com[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]" 
-garis
-#echo -e " Created On       : $hariini"
-echo -e " Expired On       : $timer Minutes"
-garis
-Credit_Sc
+echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+echo -e "\e[92;1m         ✨ TRIAL ACCOUNT CREATED ✨        \e[0m"
+echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+echo -e "👤 ${cyan}Username${NC}     : ${Green}$Login${NC}"
+echo -e "🔑 ${cyan}Password${NC}     : ${Green}$Pass${NC}"
+echo -e "🌐 ${cyan}Domain${NC}       : ${Green}$domain${NC}"
+echo -e "🏢 ${cyan}ISP${NC}          : ${Green}$ISP${NC}"
+echo -e "🌍 ${cyan}Location${NC}     : ${Green}$CITY${NC}"
+echo -e "📱 ${cyan}Limit IP${NC}     : ${Green}1 Device${NC}"
+echo -e "📈 ${cyan}Quota${NC}        : ${Green}1 GB${NC}"
+echo -e "\033[1;93m▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\033[0m"
+echo -e "🛡 ${Lyellow}OpenSSH${NC}      : 22, 80, 443"
+echo -e "🛡 ${Lyellow}Dropbear${NC}     : 109, 143, 443"
+echo -e "🛡 ${Lyellow}SSH UDP${NC}      : 1-65535"
+echo -e "🛡 ${Lyellow}SSH WS${NC}       : 80, 8080, 8880, 2086, 2095"
+echo -e "🔒 ${Lyellow}SSH SSL WS${NC}   : 443"
+echo -e "🔒 ${Lyellow}OVPN TCP/SSL${NC} : 443, 1194"
+echo -e "🚀 ${Lyellow}OVPN UDP${NC}     : 2200"
+echo -e "🚀 ${Lyellow}BadVPN UDP${NC}   : 7100, 7200, 7300"
+echo -e "\033[1;93m▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\033[0m"
+echo -e "🔗 ${cyan}UDP Custom${NC}   : ${Green}$domain:1-65535@$Login:$Pass${NC}"
+echo -e "🔗 ${cyan}WS 80${NC}        : ${Green}$domain:80@$Login:$Pass${NC}"
+echo -e "🔗 ${cyan}SSL 443${NC}      : ${Green}$domain:443@$Login:$Pass${NC}"
+echo -e "\033[1;93m▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\033[0m"
+echo -e "📝 ${cyan}Payload WS${NC}   :"
+echo -e "GET / HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]"
+echo -e "\033[1;93m▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\033[0m"
+echo -e "📥 ${cyan}OVPN Download${NC} : https://$domain:81/"
+echo -e "💾 ${cyan}Save Link${NC}     : https://$domain:81/ssh-$Login.txt"
+echo -e "\033[1;93m▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\033[0m"
+echo -e "⏳ ${cyan}Aktif Selama${NC} : ${Lyellow}$timer Menit (TRIAL)${NC}"
+echo -e "📅 ${cyan}Dibuat Pada${NC}  : $tnggl"
+echo -e "⌛ ${cyan}Berakhir Pada${NC}: $expe"
+echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+echo -e "\033[5m\033[35mTERIMAKASIH \033[34mSUDAH BERBELANJA \033[31mDI HOKAGE LEGEND\033[0m"
+echo ""

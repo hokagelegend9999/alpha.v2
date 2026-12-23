@@ -1,0 +1,265 @@
+#!/bin/bash
+NC='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+YELLOW='\033[1;33m'
+WHITE='\033[1;37m'
+PURPLE='\033[1;95m'
+
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
+
+clear
+print_yellow "══════════════════════════════════════════════════"
+echo -e "              ${PURPLE}EDIT ACCOUNT TROJAN${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e ""
+
+mapfile -t data < <(grep '^#! ' /etc/xray/config.json | cut -d ' ' -f 2 | sort | uniq)
+if [[ ${#data[@]} -eq 0 ]]; then
+    echo -e "  ${RED}Tidak ada user Trojan yang aktif.${NC}"
+    echo -e ""
+    read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+    m-trojan
+    exit 0
+fi
+
+echo -e "  ${WHITE}Daftar User Trojan Aktif:${NC}"
+print_yellow "──────────────────────────────────────────────────"
+printf "  ${CYAN}%-4s${NC} │ ${WHITE}%-15s${NC} │ ${YELLOW}%-12s${NC} │ ${GREEN}%-10s${NC}\n" "NO" "USERNAME" "EXPIRED" "SISA WAKTU"
+print_yellow "──────────────────────────────────────────────────"
+
+now=$(date -d "$(date +%Y-%m-%d)" +%s)
+for ((i=0; i<${#data[@]}; i++)); do
+    usr="${data[$i]}"
+    exp=$(grep -wE "^#! $usr" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+    if [[ -n "$exp" ]]; then
+        exp_s=$(date -d "$exp" +%s 2>/dev/null)
+        if [[ -n "$exp_s" ]]; then
+            sisa=$(( (exp_s - now) / 86400 ))
+            if [[ $sisa -lt 0 ]]; then sisa=0; fi
+            printf "  ${CYAN}%-4s${NC} │ ${WHITE}%-15s${NC} │ ${YELLOW}%-12s${NC} │ ${GREEN}(%s Hari)${NC}\n" "$((i+1)))" "${usr:0:15}" "$exp" "$sisa"
+        fi
+    fi
+done
+
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${RED}*Tekan ENTER (Kosongkan) atau ketik '0' untuk Batal${NC}"
+echo -e ""
+read -p "  Pilih Nomor Angka atau Ketik Username: " input_user
+
+# Jika input kosong, '0', atau 'x', batalkan dan kembali ke menu
+if [[ -z "$input_user" || "$input_user" == "0" || "${input_user,,}" == "x" ]]; then
+    m-trojan
+    exit 0
+fi
+
+if [[ "$input_user" =~ ^[0-9]+$ ]] && [[ "$input_user" -le ${#data[@]} ]] && [[ "$input_user" -gt 0 ]]; then
+    old_user=${data[$((input_user-1))]}
+else
+    old_user="$input_user"
+fi
+
+if ! grep -q "#! $old_user" /etc/xray/config.json; then
+    echo -e "\n  ${RED}Username $old_user tidak ditemukan di config!${NC}"
+    sleep 2
+    /usr/local/sbin/edit_trojan
+    exit 0
+fi
+
+# ========================================================
+# MENGAMBIL DATA LAMA DAN FORMAT UNLIMITED
+# ========================================================
+old_exp=$(grep -w "^#! $old_user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq | head -n 1)
+old_uuid=$(grep -w "$old_user" -A 3 /etc/xray/config.json | grep "password" | awk -F '"' '{print $4}' | head -n 1)
+
+old_quota="0"
+[[ -f "/etc/trojan/$old_user" ]] && old_quota=$(cat "/etc/trojan/$old_user")
+if [[ "$old_quota" -gt 0 ]]; then
+    old_q_gb=$((old_quota / 1073741824))
+    disp_old_q="${old_q_gb} GB"
+else
+    disp_old_q="Unlimited"
+    old_q_gb="0"
+fi
+
+old_limit="0"
+[[ -f "/etc/kyt/limit/trojan/ip/$old_user" ]] && old_limit=$(cat "/etc/kyt/limit/trojan/ip/$old_user")
+if [[ -z "$old_limit" || "$old_limit" == "0" ]]; then
+    disp_old_ip="Unlimited"
+    old_limit="0"
+else
+    disp_old_ip="${old_limit} Device"
+fi
+
+# ========================================================
+# MEMULAI PROSES INPUT
+# ========================================================
+echo -e "\n  ${CYAN}Biarkan kosong (ENTER) jika tidak ingin mengubah data tertentu.${NC}"
+echo -e ""
+read -p "  Username Baru (Saat ini: $old_user): " user
+user=${user:-$old_user}
+
+read -p "  Password Baru (Saat ini: $old_uuid) [ketik 'new' utk generate]: " uuid
+uuid=${uuid:-$old_uuid}
+if [[ "$uuid" == "new" ]]; then uuid=$(cat /proc/sys/kernel/random/uuid); fi
+
+read -p "  Ubah Masa Aktif dlm Hari (Expired: $old_exp): " masaaktif
+if [[ -n "$masaaktif" ]]; then
+    masaaktif=$(echo "$masaaktif" | tr -dc '0-9')
+    exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
+else
+    exp=$old_exp
+    d1=$(date -d "$exp" +%s)
+    d2=$(date -d "$(date +"%Y-%m-%d")" +%s)
+    masaaktif=$(((d1 - d2) / 86400))
+fi
+
+read -p "  Limit Quota GB (Saat ini: $disp_old_q): " Quota
+Quota=${Quota:-$old_q_gb}
+
+read -p "  Limit IP (Saat ini: $disp_old_ip): " iplimit
+iplimit=${iplimit:-$old_limit}
+
+# FORMAT TAMPILAN BARU UNLIMITED
+if [[ "$Quota" == "0" ]]; then disp_new_q="Unlimited"; else disp_new_q="${Quota} GB"; fi
+if [[ "$iplimit" == "0" ]]; then disp_new_ip="Unlimited"; else disp_new_ip="${iplimit} Device"; fi
+
+
+# ========================================================
+# UPDATE CONFIG MENGGUNAKAN SED AGAR AMAN
+# ========================================================
+echo -e "\n  ${YELLOW}Memproses perubahan...${NC}"
+
+# 1. Update Expired Date
+sed -i "s/^#! $old_user $old_exp/#! $old_user $exp/g" /etc/xray/config.json
+
+# 2. Update Password/UUID
+if [[ "$old_uuid" != "$uuid" ]]; then
+    sed -i "s/$old_uuid/$uuid/g" /etc/xray/config.json
+fi
+
+# 3. Update Username
+if [[ "$old_user" != "$user" ]]; then
+    sed -i "s/\b$old_user\b/$user/g" /etc/xray/config.json
+    sed -i "s/\b$old_user\b/$user/g" /etc/trojan/.trojan.db 2>/dev/null
+    
+    # Pindahkan file limit & quota
+    [[ -f "/etc/kyt/limit/trojan/ip/$old_user" ]] && mv "/etc/kyt/limit/trojan/ip/$old_user" "/etc/kyt/limit/trojan/ip/$user"
+    [[ -f "/etc/trojan/$old_user" ]] && mv "/etc/trojan/$old_user" "/etc/trojan/$user"
+fi
+
+# MENYIMPAN IP LIMIT & QUOTA BARU
+if [[ $iplimit -gt 0 ]]; then
+    mkdir -p /etc/kyt/limit/trojan/ip
+    echo -e "$iplimit" > "/etc/kyt/limit/trojan/ip/$user"
+else
+    rm -f "/etc/kyt/limit/trojan/ip/$user"
+fi
+
+if [[ $Quota -gt 0 ]]; then
+    d=$((Quota * 1024 * 1024 * 1024))
+    echo "${d}" >"/etc/trojan/${user}"
+else
+    rm -f "/etc/trojan/${user}"
+fi
+
+# Perbarui DB Trojan
+sed -i "/\b${user}\b/d" /etc/trojan/.trojan.db 2>/dev/null
+echo "### $user $exp $uuid $Quota $iplimit" >>/etc/trojan/.trojan.db
+
+# PEMBUATAN FORMAT LINK TROJAN
+domain=$(cat /etc/xray/domain)
+trojanlink1="trojan://${uuid}@${domain}:443?mode=gun&security=tls&type=grpc&serviceName=trojan-grpc&sni=${domain}#${user}"
+trojanlink2="trojan://${uuid}@${domain}:443?path=/trojan-ws&security=tls&host=${domain}&type=ws&sni=${domain}#${user}"
+trojanlink3="trojan://${uuid}@${domain}:443?path=/trojan-up&security=tls&host=${domain}&type=httpupgrade&sni=${domain}#${user}"
+
+# RESTART SERVICE
+systemctl restart xray > /dev/null 2>&1
+systemctl restart nginx > /dev/null 2>&1
+
+# NOTIFIKASI BOT
+CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3 2>/dev/null)
+KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2 2>/dev/null)
+ISP=$(cat /root/.info/.isp 2>/dev/null)
+CITY=$(cat /root/.info/.city 2>/dev/null)
+tnggl=$(date +"%d %b, %Y")
+expe=$(date -d "$exp" +"%d %b, %Y")
+
+if [[ -n "$CHATID" && -n "$KEY" ]]; then
+    URL="https://api.telegram.org/bot$KEY/sendMessage"
+    TEXT="<code>☉——————————————————————————☉</code>
+<code> ☘️Edit Xray/Trojan Account☘️</code>
+<code>☉——————————————————————————☉</code>
+<code>Remarks  : ${user}
+Domain   : ${domain}
+Limit Quota: ${disp_new_q}
+Limit Ip : ${disp_new_ip}
+ISP      : ${ISP}
+Location : ${CITY}
+Port TLS : 443
+Password : ${uuid}
+Network  : grpc, ws, upgrade
+Path WS  : /trojan-ws
+Path UPG : /trojan-up
+Name     : trojan-grpc</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN gRPC</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink1}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN WS</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink2}</code>
+<code>☉——————————————————————————☉</code>
+<code> TROJAN HTTPUpgrade</code>
+<code>☉——————————————————————————☉</code>
+<code></code><code>${trojanlink3}</code>
+<code>☉——————————————————————————☉</code>
+Aktif Selama   : $masaaktif Hari
+Dibuat Pada    : $tnggl
+Berakhir Pada  : $expe
+<code>☉——————————————————————————☉</code>"
+    KEYBOARD='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
+    curl -s --max-time 10 -X POST "$URL" \
+      -d "chat_id=$CHATID" \
+      -d "disable_web_page_preview=1" \
+      -d "parse_mode=html" \
+      --data-urlencode "text=$TEXT" \
+      -d "reply_markup=$KEYBOARD" >/dev/null
+fi
+
+clear
+echo -e ""
+print_yellow "══════════════════════════════════════════════════"
+echo -e "              ${PURPLE}EDIT TROJAN SUCCESS${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e "  ${CYAN}Remarks${NC}        : ${WHITE}${user}${NC}"
+echo -e "  ${CYAN}Domain${NC}         : ${WHITE}${domain}${NC}"
+echo -e "  ${CYAN}User Quota${NC}     : ${WHITE}${disp_new_q}${NC}"
+echo -e "  ${CYAN}Limit Ip${NC}       : ${WHITE}${disp_new_ip}${NC}"
+echo -e "  ${CYAN}ISP${NC}            : ${WHITE}${ISP}${NC}"
+echo -e "  ${CYAN}Location${NC}       : ${WHITE}${CITY}${NC}"
+echo -e "  ${CYAN}Port TLS${NC}       : ${WHITE}443${NC}"
+echo -e "  ${CYAN}Password${NC}       : ${WHITE}${uuid}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${CYAN}Network${NC}        : ${WHITE}grpc, ws, httpupgrade${NC}"
+echo -e "  ${CYAN}Path WS${NC}        : ${WHITE}/trojan-ws${NC}"
+echo -e "  ${CYAN}Path Upgrade${NC}   : ${WHITE}/trojan-up${NC}"
+echo -e "  ${CYAN}ServiceName${NC}    : ${WHITE}trojan-grpc${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${WHITE}LINK TROJAN GRPC :${NC} \n  ${GREEN}${trojanlink1}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${WHITE}LINK TROJAN WS   :${NC} \n  ${GREEN}${trojanlink2}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${WHITE}LINK TROJAN UPG  :${NC} \n  ${GREEN}${trojanlink3}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e "  ${CYAN}Aktif Selama${NC}   : ${WHITE}$masaaktif Hari${NC}"
+echo -e "  ${CYAN}Dibuat Pada${NC}    : ${WHITE}$tnggl${NC}"
+echo -e "  ${CYAN}Berakhir Pada${NC}  : ${WHITE}$expe${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo ""
+read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali..."
+m-trojan

@@ -1,4 +1,10 @@
 #!/bin/bash
+NS=$(grep -m1 '^SLOWDNS_DOMAIN=' /root/slowdns/slowdns.env 2>/dev/null | cut -d'"' -f2)
+[[ -z "$NS" ]] && NS=$(cat /root/nsdomain 2>/dev/null)
+[[ -z "$NS" ]] && NS=$(cat /etc/xray/dns 2>/dev/null)
+PUB=$(cat /root/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/dnstt/server.pub 2>/dev/null)
 Green="\e[92;1m"
 RED="\033[31m"
 YELLOW="\033[33m"
@@ -58,7 +64,6 @@ checking_sc() {
     echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
     echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
     echo -e "             \033[0;33mContact Admin :${NC}"
-    echo -e "      ${GREEN}TELEGRAM${NC} https://t.me/hokagelegend1"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     exit 0
   fi
@@ -98,6 +103,8 @@ cat >/var/www/html/trojan-$user.txt <<-END
 ◇━━━━━━━━━━━━━━━━━◇
    Format For Clash
 ◇━━━━━━━━━━━━━━━━━◇
+# NS Domain  : ${NS}
+# Public Key : ${PUB}
 # Format Trojan GO/WS
 
 - name: Trojan-$user-GO/WS
@@ -183,6 +190,8 @@ echo -e "port             : 400-900"
 echo -e "Key              : ${uuid}" 
 echo -e "Path             : /trojan-ws" 
 echo -e "ServiceName      : trojan-grpc" 
+echo -e "NS Domain        : ${NS}"
+echo -e "Public Key       : ${PUB}"
 echo -e "\033[0;34m☉————————————————————————☉\033[0m" 
 echo -e "🧿Link WS          : ${trojanlink}" 
 echo -e "\033[0;34m☉————————————————————————☉\033[0m" 

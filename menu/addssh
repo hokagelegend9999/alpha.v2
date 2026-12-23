@@ -1,17 +1,12 @@
 #!/bin/bash
 # ==========================================
-#  SSH & ZIVPN PREMIUM CREATOR (FULL STYLE + BLINK)
+#  SSH & SLOWDNS CREATOR (SOLID LINE STYLE)
 # ==========================================
-
-# --- CONFIG ZIVPN ---
-mkdir -p /etc/user-create && touch /etc/user-create/user.log
-ZIVPN_CONFIG="/etc/zivpn/config.json"
-ZIVPN_DB="/etc/zivpn/user-db.json"
 
 clear
 #IZIN SCRIPT
-MYIP=$(curl -sS ipv4.icanhazip.com)
-echo -e "\e[32mloading...\e[0m"
+MYIP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+echo -e "\033[0;32mloading...\033[0m"
 clear
 
 # Valid Script Variables
@@ -19,11 +14,18 @@ Green="\e[92;1m"
 RED="\033[31m"
 YELLOW="\033[33m"
 BLUE="\033[36m"
+CYAN="\033[0;36m"
+WHITE="\033[1;37m"
+PURPLE="\033[1;95m"
 FONT="\033[0m"
 NC='\e[0m'
 
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
+
 # Cek Lisensi / Permission
-ipsaya=$(curl -sS ipv4.icanhazip.com)
+ipsaya=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
 data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 date_list=$(date +"%Y-%m-%d" -d "$data_server")
 data_ip="https://raw.githubusercontent.com/hokagelegend9999/ijin/refs/heads/main/alpha"
@@ -33,11 +35,12 @@ checking_sc() {
   if [[ $date_list < $useexp ]]; then
     echo -ne
   else
+    clear
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     echo -e ""
-    echo -e "            ${RED}PERMISSION DENIED !${NC}"
+    echo -e "             ${RED}PERMISSION DENIED !${NC}"
     echo -e "   \033[0;33mYour VPS${NC} $ipsaya \033[0;33mHas been Banned${NC}"
     echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
     echo -e "             \033[0;33mContact Admin :${NC}"
@@ -50,47 +53,36 @@ checking_sc() {
 checking_sc
 
 # Info System
-ISP=$(cat /root/.info/.isp)
-CITY=$(cat /root/.info/.city)
-IP=$(curl -sS ipv4.icanhazip.com)
-domain=$(cat /etc/xray/domain)
-PUB=$(cat /etc/slowdns/server.pub)
-NS=$(cat /etc/xray/dns)
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
+ISP=$(cat /root/.info/.isp 2>/dev/null)
+CITY=$(cat /root/.info/.city 2>/dev/null)
+IP=$(curl -sS ipv4.icanhazip.com 2>/dev/null)
+domain=$(cat /etc/xray/domain 2>/dev/null)
+domain_hasil=$(cat /root/nsdomain 2>/dev/null)
+PUB=$(cat /etc/slowdns/server.pub 2>/dev/null)
+CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 3)
+KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" 2>/dev/null | cut -d ' ' -f 2)
 URL="https://api.telegram.org/bot$KEY/sendMessage"
-
-# Cek Port ZiVPN (Default 5667 jika tidak ketemu)
-if [[ -f "$ZIVPN_CONFIG" ]]; then
-    UDP_ZIVPN=$(grep -o '"listen": *"[^"]*"' $ZIVPN_CONFIG | cut -d'"' -f4 | sed 's/://g' | sed 's/0.0.0.0//g')
-else
-    UDP_ZIVPN="5667"
-fi
-[ -z "$UDP_ZIVPN" ] && UDP_ZIVPN="5667"
 
 clear
 # --- INPUT DATA ---
-echo -e "\033[1;93m☉————————————————————————☉\033[0m"
-echo -e " Create SSH & ZIVPN Account"
-echo -e "\033[1;93m☉————————————————————————☉\033[0m"
+print_yellow "══════════════════════════════════════════════════"
+echo -e "             ${PURPLE}CREATE SSH & SLOWDNS${NC}"
+print_yellow "══════════════════════════════════════════════════"
 read -p " Username      : " Login
 read -p " Password      : " Pass
 read -p " Limit IP      : " iplimit
 read -p " Limit Quota   : " Quota
-read -p " Expired Days : " masaaktif
+read -p " Expired Days  : " masaaktif
 
 # --- VALIDASI INPUT ---
-if [[ -z "$Login" || -z "$Pass" ]]; then
-    echo -e "${RED}Error: Username & Password tidak boleh kosong!${NC}"
+if [[ -z "$Login" || -z "$Pass" || -z "$masaaktif" ]]; then
+    echo -e "${RED}Error: Username, Password, & Expired Days tidak boleh kosong!${NC}"
     exit 1
 fi
 
-# --- 1. PROSES SSH ---
-# Limit IP SSH
-if [[ $iplimit -gt 0 ]]; then
-    mkdir -p /etc/kyt/limit/ssh/ip
-    echo -e "$iplimit" > /etc/kyt/limit/ssh/ip/$Login
-fi
+# Mencegah database bergeser jika input Quota/Limit kosong
+[[ -z "$iplimit" ]] && iplimit="0"
+[[ -z "$Quota" ]] && Quota="0"
 
 # Hitung Tanggal
 tgl=$(date -d "$masaaktif days" +"%d")
@@ -101,16 +93,14 @@ tgl2=$(date +"%d")
 bln2=$(date +"%b")
 thn2=$(date +"%Y")
 tnggl="$tgl2 $bln2, $thn2"
-exp_date_iso=$(date -d "$masaaktif days" +"%Y-%m-%d") # Format untuk JSON
 
-# Create User System (FIXED: -m membuat home dir)
+# Create User System (Berlaku untuk SSH dan SlowDNS)
 useradd -e `date -d "$masaaktif days" +"%Y-%m-%d"` -s /bin/false -m $Login
 echo -e "$Pass\n$Pass\n"|passwd $Login &> /dev/null
 
 # --- ADD: MONITORING USER (IPTABLES) ---
 # Memasang meteran hitung data untuk user baru
 iptables -I OUTPUT -m owner --uid-owner $Login -j ACCEPT
-iptables -I INPUT -m owner --uid-owner $Login -j ACCEPT
 # Simpan rule jika iptables-persistent terinstall
 if command -v netfilter-persistent &> /dev/null; then
    netfilter-persistent save &> /dev/null
@@ -126,41 +116,21 @@ if [[ ${c} != "0" ]]; then
 fi
 
 # Database SSH
-if [ -f /etc/ssh/.ssh.db ]; then
-    sed -i "/\b${Login}\b/d" /etc/ssh/.ssh.db
+if [ ! -f /etc/ssh/.ssh.db ]; then
+    touch /etc/ssh/.ssh.db
 fi
-echo "#ssh# ${Login} ${Pass} ${Quota} ${iplimit} ${expe}" >>/etc/ssh/.ssh.db
-
-
-# --- 2. PROSES INTEGRASI ZIVPN (AUTO) ---
-if [ -f "$ZIVPN_CONFIG" ]; then
-    # Backup config sebelum edit
-    cp "$ZIVPN_CONFIG" "${ZIVPN_CONFIG}.bak"
-     
-    # Tambah Username ke Config ZiVPN (Cek duplicate dulu)
-    if ! jq -e ".auth.config | index(\"$Login\")" "$ZIVPN_CONFIG" > /dev/null; then
-          jq --arg user "$Login" '.auth.config += [$user]' "$ZIVPN_CONFIG" > "${ZIVPN_CONFIG}.tmp" && mv "${ZIVPN_CONFIG}.tmp" "$ZIVPN_CONFIG"
-    fi
-
-    # Tambah Expired ke User DB ZiVPN
-    if [ ! -f "$ZIVPN_DB" ]; then echo "{}" > "$ZIVPN_DB"; fi
-    jq --arg u "$Login" --arg e "$exp_date_iso" \
-        '.[$u] = {exp: $e}' "$ZIVPN_DB" > "${ZIVPN_DB}.tmp" && mv "${ZIVPN_DB}.tmp" "$ZIVPN_DB"
-
-    # Restart Service
-    systemctl restart zivpn
-fi
+sed -i "/^#ssh# ${Login} /d" /etc/ssh/.ssh.db
+echo "#ssh# ${Login} ${Pass} ${Quota} ${iplimit} ${expe}" >> /etc/ssh/.ssh.db
 
 clear
 
-# --- 3. OUTPUT FILE (HTML) ---
+# --- 2. OUTPUT FILE (HTML) ---
 cat > /var/www/html/ssh-$Login.txt <<-END
 ◇━━━━━━━━━━━━━━━━━◇
-Format SSH & ZIVPN Account
+Format SSH & SLOWDNS Account
 ◇━━━━━━━━━━━━━━━━━◇
 Username         : $Login
 Password         : $Pass
-ZIVPN Token      : $Login
 ◇━━━━━━━━━━━━━━━━━◇
 IP               : $IP
 Host             : $domain
@@ -168,31 +138,39 @@ Port OpenSSH     : 443, 80, 22
 Port Dropbear    : 443, 109
 Port SSH WS      : 80, 8080
 Port SSH SSL WS  : 443
-Port ZIVPN UDP   : $UDP_ZIVPN (All Port)
+Port SlowDNS     : 53
 ◇━━━━━━━━━━━━━━━━━◇
 Aktif Selama     : $masaaktif Hari
 Dibuat Pada      : $tnggl
 Berakhir Pada    : $expe
 ◇━━━━━━━━━━━━━━━━━◇
+SETTING SLOWDNS  :
+SSH Format       : $domain:22@$Login:$Pass
+DNS IP           : $IP
+NS Domain        : $domain_hasil
+Pub Key          : $PUB
+◇━━━━━━━━━━━━━━━━━◇
+SETTING UDP-COSTUM :
+$domain:1-65535@$Login:$Pass
+◇━━━━━━━━━━━━━━━━━◇
+CONTOH :
 Payload WSS: GET wss://BUG.COM/ HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf] 
 ◇━━━━━━━━━━━━━━━━━◇
 OVPN Download : https://$domain:81/
 ◇━━━━━━━━━━━━━━━━━◇
 END
 
-# --- 4. OUTPUT TELEGRAM (FULL STYLE) ---
+# --- 3. OUTPUT TELEGRAM (FULL STYLE) ---
 TEXT="
 <code>☉——————————————————————————☉</code>
-<code>☘️Success Create SSH & ZIVPN☘️</code>
+<code>☘️Success Create SSH & SLOWDNS☘️</code>
 <code>☉——————————————————————————☉</code>
 <code>Username         : </code> <code>$Login</code>
 <code>Password         : </code> <code>$Pass</code>
-<code>ZIVPN Token      : </code> <code>$Login</code>
 <code>Limit Ip         : </code> <code>$iplimit</code>
 <code>☉——————————————————————————☉</code>
 <code>Host             : </code> <code>$domain</code>
 <code>Limit Quota      : </code> <code>$Quota</code>
-<code>Host Slowdns     : </code> <code>$NS</code>
 <code>IP               : $IP</code>
 <code>ISP              : $ISP</code>
 <code>CITY             : $CITY</code>
@@ -200,7 +178,6 @@ TEXT="
 <code>Port Dropbear    : 443, 109</code>
 <code>Port SSH WS      : 80, 8080, 8081-9999 </code>
 <code>Port SSH UDP     : 1-65535 </code>
-<code>Port ZIVPN UDP   : $UDP_ZIVPN </code>
 <code>Port SSH SSL WS  : 443</code>
 <code>Port SSL/TLS     : 400-900</code>
 <code>Port OVPN WS SSL : 443</code>
@@ -208,13 +185,17 @@ TEXT="
 <code>Port OVPN TCP    : 443, 1194</code>
 <code>Port OVPN UDP    : 2200</code>
 <code>BadVPN UDP       : 7100, 7300, 7300</code>
-<code>Pub Key          : </code> <code>$PUB</code>
 <code>☉——————————————————————————☉</code>
-<code>SSH WS       : </code>
+<code>SlowDNS NS       : </code> <code>$domain_hasil</code>
+<code>SlowDNS Pub      : </code> <code>$PUB</code>
+<code>☉——————————————————————————☉</code>
+<code>SLOWDNS FORMAT   : </code>
+<code>$domain:22@${Login}:${Pass}</code>
+<code>SSH WS           : </code>
 <code>$domain:80@${Login}:${Pass}</code>
-<code>SSH SSL      : </code>
+<code>SSH SSL          : </code>
 <code>$domain:443@${Login}:${Pass}</code>
-<code>SSH UDP      : </code>
+<code>SSH UDP          : </code>
 <code>$domain:1-65535@${Login}:${Pass}</code>
 <code>☉——————————————————————————☉</code>
 <code>🧿Payload WS       : 🧿</code><code>GET / HTTP/1.1[crlf]host: $domain[crlf]Upgrade: Websocket[crlf][crlf]</code>
@@ -233,55 +214,70 @@ Berakhir Pada        : $expe
 <code>☉——————————————————————————☉</code>
 "
 
-curl -s --max-time 10 -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+# --- 3. OUTPUT TELEGRAM (DENGAN TOMBOL KEMBALI) ---
+KEYBOARD='{"inline_keyboard":[[{"text":"🔙 Kembali ke Menu","callback_data":"menu"}]]}'
 
-# --- 5. OUTPUT TERMINAL (FULL STYLE - SESUAI FILE ASLI) ---
+if [[ -n "$CHATID" && -n "$KEY" ]]; then
+    curl -s --max-time 10 -X POST "$URL" \
+      -d "chat_id=$CHATID" \
+      -d "disable_web_page_preview=1" \
+      -d "parse_mode=html" \
+      --data-urlencode "text=$TEXT" \
+      -d "reply_markup=$KEYBOARD" >/dev/null
+fi
+
+# --- 4. OUTPUT TERMINAL ---
 clear
 echo ""
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "🔵 Success Create SSH & ZIVPN 🔵" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "➤ Domain        : $domain" | tee -a /etc/user-create/user.log
-echo -e "➤ Username      : $Login" | tee -a /etc/user-create/user.log
-echo -e "➤ Password      : $Pass" | tee -a /etc/user-create/user.log
-echo -e "➤ ZIVPN Token   : $Login" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "➤ Limit Ip      : $iplimit Device" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "➤ IP            : $IP" | tee -a /etc/user-create/user.log
-echo -e "➤ Limit Quota   : $Quota GB" | tee -a /etc/user-create/user.log
-echo -e "➤ Host Slowdns  : ${NS}" | tee -a /etc/user-create/user.log
-echo -e "➤ Isp           : $ISP" | tee -a /etc/user-create/user.log
-echo -e "➤ Location      : $CITY" | tee -a /etc/user-create/user.log
-echo -e "➤ Port OpenSSH  : 443, 80, 22" | tee -a /etc/user-create/user.log
-echo -e "➤ Port DNS      : 443, 53 ,22 " | tee -a /etc/user-create/user.log
-echo -e "➤ Port SSH UDP  : 1-65535" | tee -a /etc/user-create/user.log
-echo -e "➤ Port ZIVPN    : $UDP_ZIVPN" | tee -a /etc/user-create/user.log
-echo -e "➤ Port Dropbear : 443, 109" | tee -a /etc/user-create/user.log
-echo -e "➤ Port SSH WS   : 80, 8080, 8880, 2082" | tee -a /etc/user-create/user.log
-echo -e "➤ Port OVPN SSL : 443" | tee -a /etc/user-create/user.log
-echo -e "➤ Port OVPN TCP : 443, 1194" | tee -a /etc/user-create/user.log
-echo -e "➤ Port OVPN UDP : 2200" | tee -a /etc/user-create/user.log
-echo -e "➤ BadVPN UDP    : 7100, 7300, 7300" | tee -a /etc/user-create/user.log
-echo -e "➤ Pub Key       : ${PUB}" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "𝗣𝗮𝘆𝗹𝗼𝗮𝗱 𝗪𝗲𝗯𝘀𝗼𝗰𝗸𝗲𝘁 :
-GET / HTTP/1.1[crlf]host: $domain[crlf]Upgrade: Websocket[crlf][crlf]" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "𝗣𝗮𝘆𝗹𝗼𝗮𝗱 𝗦𝗦𝗟 / 𝗧𝗟𝗦 : 
-GET wss://BUG.COM/ HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "𝗣𝗮𝘆𝗹𝗼𝗮𝗱 𝗘𝗻𝗵𝗮𝗻𝗰𝗲𝗱 : 
-PATCH / HTTP/1.1[crlf]Host: $domain[crlf]Host: bug.com[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "OVPN Download    : https://$domain:81/" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "Save Link Account: https://$domain:81/ssh-$Login.txt" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "Aktif Selama      : $masaaktif Hari" | tee -a /etc/user-create/user.log
-echo -e "Dibuat Pada       : $tnggl" | tee -a /etc/user-create/user.log
-echo -e "Berakhir Pada     : $expe" | tee -a /etc/user-create/user.log
-echo -e "\033[1;93m━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m" | tee -a /etc/user-create/user.log
-echo -e "\033[5m\033[35mTERIMAKASIH \033[34mSUDAH BERBELANJA \033[31mDI HOKAGE LEGEND\033[0m" | tee -a /etc/user-create/user.log
-read -p "Enter Back To Menu"
-menu
+print_yellow "══════════════════════════════════════════════════"
+echo -e "          ${PURPLE}Success Create SSH & SLOWDNS${NC}"
+print_yellow "══════════════════════════════════════════════════"
+echo -e " ${CYAN}Domain${NC}         : $domain"
+echo -e " ${CYAN}Username${NC}       : $Login"
+echo -e " ${CYAN}Password${NC}       : $Pass"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}Limit Ip${NC}       : $iplimit Device"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}IP${NC}             : $IP"
+echo -e " ${CYAN}Limit Quota${NC}    : $Quota GB"
+echo -e " ${CYAN}ISP${NC}            : $ISP"
+echo -e " ${CYAN}Location${NC}       : $CITY"
+echo -e " ${CYAN}Port OpenSSH${NC}   : 443, 80, 22"
+echo -e " ${CYAN}Port DNS${NC}       : 443, 53 ,22 "
+echo -e " ${CYAN}Port SSH UDP${NC}   : 1-65535"
+echo -e " ${CYAN}Port Dropbear${NC}  : 443, 109"
+echo -e " ${CYAN}Port SSH WS${NC}    : 80, 8080, 8880, 2082"
+echo -e " ${CYAN}Port OVPN SSL${NC}  : 443"
+echo -e " ${CYAN}Port OVPN TCP${NC}  : 443, 1194"
+echo -e " ${CYAN}Port OVPN UDP${NC}  : 2200"
+echo -e " ${CYAN}BadVPN UDP${NC}     : 7100, 7300, 7300"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${WHITE}FORMAT SLOWDNS / HTTP CUSTOM${NC}"
+echo -e " ${CYAN}SSH Akun${NC}       : ${GREEN}$domain:22@${Login}:${Pass}${NC}"
+echo -e " ${CYAN}DNS IP${NC}         : ${GREEN}$IP${NC}"
+echo -e " ${CYAN}NS Domain${NC}      : ${GREEN}$domain_hasil${NC}"
+echo -e " ${CYAN}Public Key${NC}     : ${GREEN}${PUB}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}SSH UDP${NC}        : ${GREEN}$domain:1-65535@${Login}:${Pass}${NC}"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${WHITE}Payload Websocket :${NC}"
+echo -e " GET / HTTP/1.1[crlf]host: $domain[crlf]Upgrade: Websocket[crlf][crlf]"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${WHITE}Payload SSL / TLS :${NC}"
+echo -e " GET wss://BUG.COM/ HTTP/1.1[crlf]Host: $domain[crlf]Upgrade: websocket[crlf][crlf]"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${WHITE}Payload Enhanced :${NC}"
+echo -e " PATCH / HTTP/1.1[crlf]Host: $domain[crlf]Host: bug.com[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}OVPN Download${NC}    : https://$domain:81/"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}Save Link Account${NC}: https://$domain:81/ssh-$Login.txt"
+print_yellow "──────────────────────────────────────────────────"
+echo -e " ${CYAN}Aktif Selama${NC}     : $masaaktif Hari"
+echo -e " ${CYAN}Dibuat Pada${NC}      : $tnggl"
+echo -e " ${CYAN}Berakhir Pada${NC}    : $expe"
+print_yellow "══════════════════════════════════════════════════"
+echo -e " ${PURPLE}TERIMAKASIH SUDAH BERBELANJA DI HOKAGE LEGEND${NC}"
+echo -e ""
+read -p " Enter Back To Menu "
+m-sshws

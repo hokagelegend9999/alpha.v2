@@ -1,0 +1,150 @@
+#!/bin/bash
+
+# --- COLOR DEFINITIONS ---
+NC='\033[0m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+y='\033[1;33m' # yellow
+WHITE='\033[1;37m'
+PURPLE='\033[1;95m'
+
+print_yellow() {
+    echo -e "${y}$1${NC}"
+}
+
+CONF_FILE="/etc/xray/banner.conf"
+
+# --- Inisialisasi Default jika belum ada file ---
+if [[ ! -f "$CONF_FILE" ]]; then
+    echo 'BANNER_HEADER="HOKAGE VPN PREMIUM"' > "$CONF_FILE"
+    echo 'BANNER_WA="087726917005"' >> "$CONF_FILE"
+    echo 'BANNER_TG="@HookageLegend"' >> "$CONF_FILE"
+    echo 'BANNER_GRP="https://t.me/hokagelegend1"' >> "$CONF_FILE"
+fi
+
+# Load konfigurasi
+source "$CONF_FILE"
+
+save_conf() {
+    echo "BANNER_HEADER=\"$BANNER_HEADER\"" > "$CONF_FILE"
+    echo "BANNER_WA=\"$BANNER_WA\"" >> "$CONF_FILE"
+    echo "BANNER_TG=\"$BANNER_TG\"" >> "$CONF_FILE"
+    echo "BANNER_GRP=\"$BANNER_GRP\"" >> "$CONF_FILE"
+}
+
+generate_banner() {
+    cat > /etc/kyt.txt <<EOF
+<p style="text-align:center"><b>
+<br><font color='green'><b>┌─────────── ⍟ ───────────┐</b></font>
+<br><font color='#8A95FF'><b>⇱ ${BANNER_HEADER} ⇲</b></font>
+<br><font color='green'><b>└─────────────────────────┘</b><br></font>
+<br><font color='#FF000E'>&ensp;⇱ AKUN VPN ⇲</font>
+<br><font color='#F4FF01'>&ensp;⇱ NO DDOS ⇲</font>
+<br><font color='#3FFFAD'>&ensp;⇱ NO TORENT ⇲</font>
+<br><font color='#52fc03'>&ensp;⇱ NO HACKING ⇲</font>
+<br><font color='#0367fc'>&ensp;⇱ NO PORN ⇲</font>
+<br><font color='#9211FF'>&ensp;⇱ MELANGGAR = Banned! ⇲</font>
+<br><font color='green'><b>┌─────────── ⍟ ───────────┐</b></font>
+<br><font color='#8A95FF'><b>⇱ BUY HUB ⇲</b></font>
+<br><font color='yellow'><b>wa.me/${BANNER_WA}</b></font>
+<br><font color='yellow'><b>${BANNER_TG}</b></font>
+<br><font color='#FF000E'>&ensp;⇱ GRUP TELEGRAM ⇲</font>
+<br><font color='yellow'><b>${BANNER_GRP}</b></font>
+<br><font color='#8A95FF'><b>⇱ TESTIMONI ⇲</b></font>
+<br><font color='yellow'><b>${BANNER_GRP}</b></font>
+<br><font color='green'><b>└─────────────────────────┘</b><br></font>
+</b></p>
+EOF
+}
+
+while true; do
+    clear
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -e "               ${PURPLE}❖ MENU EDIT BANNER SSH ❖${NC}"
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -e ""
+    echo -e "  ${CYAN}[1]${NC} Edit Header Nama   : ${GREEN}$BANNER_HEADER${NC}"
+    echo -e "  ${CYAN}[2]${NC} Edit Nomor WA      : ${GREEN}wa.me/$BANNER_WA${NC}"
+    echo -e "  ${CYAN}[3]${NC} Edit ID Telegram   : ${GREEN}$BANNER_TG${NC}"
+    echo -e "  ${CYAN}[4]${NC} Edit Link Grup     : ${GREEN}$BANNER_GRP${NC}"
+    echo -e ""
+    print_yellow " ────────────────────────────────────────────────────────"
+    echo -e "  ${CYAN}[5]${NC} Terapkan Perubahan Banner Sekarang"
+    echo -e "  ${CYAN}[6]${NC} Edit Manual (via Editor Nano)"
+    echo -e ""
+    echo -e "  ${RED}[0]${NC} Kembali ke Menu Utility"
+    print_yellow "══════════════════════════════════════════════════════════"
+    echo -ne "  ${WHITE}Pilih opsi [1-6 atau 0] : ${NC}"
+    read -r opt
+    
+    case $opt in
+        1)
+            echo -e ""
+            read -p "  Masukkan Header Nama Baru (ENTER / x untuk batal) : " new_h
+            if [[ -z "$new_h" || "${new_h,,}" == "x" ]]; then
+                echo -e "  ${RED}Proses dibatalkan.${NC}"
+                sleep 1
+            else
+                BANNER_HEADER="$new_h"
+                save_conf
+            fi
+            ;;
+        2)
+            echo -e ""
+            read -p "  Masukkan Nomor WA Baru (ENTER / x untuk batal) : " new_wa
+            if [[ -z "$new_wa" || "${new_wa,,}" == "x" ]]; then
+                echo -e "  ${RED}Proses dibatalkan.${NC}"
+                sleep 1
+            else
+                BANNER_WA="$new_wa"
+                save_conf
+            fi
+            ;;
+        3)
+            echo -e ""
+            read -p "  Masukkan ID Telegram Baru (ENTER / x untuk batal) : " new_tg
+            if [[ -z "$new_tg" || "${new_tg,,}" == "x" ]]; then
+                echo -e "  ${RED}Proses dibatalkan.${NC}"
+                sleep 1
+            else
+                BANNER_TG="$new_tg"
+                save_conf
+            fi
+            ;;
+        4)
+            echo -e ""
+            read -p "  Masukkan Link Grup Baru (ENTER / x untuk batal) : " new_grp
+            if [[ -z "$new_grp" || "${new_grp,,}" == "x" ]]; then
+                echo -e "  ${RED}Proses dibatalkan.${NC}"
+                sleep 1
+            else
+                BANNER_GRP="$new_grp"
+                save_conf
+            fi
+            ;;
+        5)
+            echo -e "\n  ${y}Sedang membuat template HTML dan menerapkan banner...${NC}"
+            generate_banner
+            systemctl restart ssh > /dev/null 2>&1
+            systemctl restart dropbear > /dev/null 2>&1
+            echo -e "  ${GREEN}Berhasil! Banner SSH telah diperbarui.${NC}"
+            sleep 2
+            ;;
+        6)
+            nano /etc/kyt.txt
+            echo -e "\n  ${y}Menerapkan perubahan manual...${NC}"
+            systemctl restart ssh > /dev/null 2>&1
+            systemctl restart dropbear > /dev/null 2>&1
+            ;;
+        0)
+            menu-x
+            exit 0
+            ;;
+        *)
+            echo -e "  ${RED}Pilihan tidak valid!${NC}"
+            sleep 1
+            ;;
+    esac
+done

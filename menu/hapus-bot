@@ -31,10 +31,10 @@ fun_bar() {
 }
 res1() {
     cd /root
-    rm -rf bot.sh
+    rm -rf hokage.sh
     cd /usr/bin
-    rm -rf kyt
-    rm -rf kyt.zip
+    rm -rf hokage
+    rm -rf hokage.zip
     rm -rf bot
     rm -rf bot.zip
     rm -rf bot-backup

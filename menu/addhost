@@ -59,6 +59,7 @@ checking_sc() {
     echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
     echo -e "             \033[0;33mContact Admin :${NC}"
     echo -e "      ${GREEN}TELEGRAM${NC} https://t.me/hokagelegend1"
+	echo -e "      ${GREEN}WHATS APP ${NC} 087726917005"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     exit 0
   fi
@@ -128,7 +129,7 @@ TEXT="
 <b>DOMAIN :</b> <code>$pp</code>
 <code>◇━━━━━━━━━━━━━━◇</code>
 <code>NEW ADD DOMAIN</code>
-<code>BY BOT : https://t.me/hokagelegend1</code>
+<code>BY BOT : @HookageLegend</code>
 "
 curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
 }

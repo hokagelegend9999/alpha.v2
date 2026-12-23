@@ -1,0 +1,233 @@
+#!/bin/bash
+# ==============================================================================
+# FILE: /usr/local/sbin/monitor_traffic
+# FUNGSI: Menu Monitoring Trafik Xray (Normal & Database Anti-Looping)
+#         Menggunakan grouping_map.sh untuk logika mapping dan lookup.
+# ==============================================================================
+
+LOG_FILE="/var/log/xray/access.log"
+DB_FILE="/usr/local/sbin/ip_cache.db"
+
+# --- Warna ---
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+WHITE='\033[0;37m'
+YELLOW='\033[0;33m'
+NC='\033[0m'
+
+# --- Cek sqlite3 ---
+if ! command -v sqlite3 &> /dev/null; then
+    echo -e "${RED}Error: sqlite3 tidak ditemukan. Harap install dengan: apt install sqlite3${NC}"
+    exit 1
+fi
+
+# --- Inisialisasi database ---
+sqlite3 "$DB_FILE" "CREATE TABLE IF NOT EXISTS ip_cache (ip TEXT PRIMARY KEY, name TEXT, created_at INTEGER);" 2>/dev/null
+SQLITE_AVAILABLE=1
+export SQLITE_AVAILABLE DB_FILE
+
+# --- Load grouping_map.sh ---
+if [ ! -f "/usr/local/sbin/grouping_map.sh" ]; then
+    echo -e "${RED}Error: File /usr/local/sbin/grouping_map.sh tidak ditemukan!${NC}"
+    exit 1
+fi
+source /usr/local/sbin/grouping_map.sh
+
+# --- Variabel untuk anti-looping ---
+declare -A seen_global
+
+# ==========================================
+# MENU UTAMA
+# ==========================================
+show_menu() {
+    clear
+    echo "============================================================="
+    echo "   Monitor Aktivitas User & Domain"
+    echo "============================================================="
+    echo "1. Normal (Deduplikasi berurutan, tanpa grouping)"
+    echo "2. Ringkas (Grouping domain + IP, tampilan unik per user)"
+    echo "3. Lookup IP (cari tahu pemilik IP)"
+    echo "4. Database Lookup (Auto-learning, Anti-Looping)"
+    echo "5. Keluar"
+    echo "============================================================="
+    read -p "Pilih [1-5]: " choice
+    case $choice in
+        1) monitor_normal ;;
+        2) monitor_ringkas_unik ;;
+        3) lookup_ip_interaktif ; show_menu ;;
+        4) monitor_database ;;
+        5) exit 0 ;;
+        *) echo "Pilihan salah"; sleep 1; show_menu ;;
+    esac
+}
+
+# ==========================================
+# LOOKUP IP INTERAKTIF (menu 3)
+# ==========================================
+lookup_ip_interaktif() {
+    read -p "Masukkan IP yang ingin di-lookup (contoh: 34.102.162.219): " ip
+    if [[ -z "$ip" ]]; then
+        echo "IP tidak boleh kosong."
+        return
+    fi
+    echo "Melakukan lookup untuk $ip ..."
+    curl -s "https://ipinfo.io/$ip/json" | jq '.hostname, .org, .country, .city' 2>/dev/null || curl -s "https://ipinfo.io/$ip"
+    echo ""
+    read -p "Tekan Enter untuk kembali ke menu."
+}
+
+# ==========================================
+# MODE NORMAL (deduplikasi berurutan)
+# ==========================================
+monitor_normal() {
+    echo "============================================================="
+    echo "   Monitor Normal (Deduplikasi duplikat berurutan)"
+    echo "============================================================="
+    printf "%-20s | %-45s | %s\n" "User" "Domain/Tujuan" "Waktu"
+    echo "-------------------------------------------------------------"
+    tail -F "$LOG_FILE" 2>/dev/null | awk '
+    /email:/ {
+        timestamp = $1 " " $2
+        user = ""
+        dest = ""
+        for (i=1; i<=NF; i++) {
+            if ($i == "email:") {
+                user = $(i+1)
+                break
+            }
+        }
+        for (i=1; i<=NF; i++) {
+            if ($i == "accepted") {
+                dest = ""
+                for (j=i+1; j<=NF; j++) {
+                    if ($j == "email:") break
+                    if (dest != "") dest = dest " "
+                    dest = dest $j
+                }
+                break
+            }
+        }
+        if (dest != "") {
+            gsub(/^[a-z]*:/, "", dest)
+            if (last_dest[user] != dest) {
+                printf "%-20s | %-45s | %s\n", user, dest, timestamp
+                last_dest[user] = dest
+                fflush()
+            }
+        }
+    }'
+}
+
+# ==========================================
+# MODE RINGKAS UNIK (grouping + anti-looping)
+# ==========================================
+monitor_ringkas_unik() {
+    echo "============================================================="
+    echo "   Monitor Ringkas Unik (Grouping + situs baru per user)"
+    echo "============================================================="
+    printf "%-20s | %-45s | %s\n" "User" "Domain/Tujuan (Grouped)" "Waktu"
+    echo "-------------------------------------------------------------"
+    tail -F "$LOG_FILE" 2>/dev/null | awk "$AWK_GROUP_FUNCS"'
+    /email:/ {
+        timestamp = $1 " " $2
+        user = ""
+        dest = ""
+        for (i=1; i<=NF; i++) {
+            if ($i == "email:") {
+                user = $(i+1)
+                break
+            }
+        }
+        for (i=1; i<=NF; i++) {
+            if ($i == "accepted") {
+                dest = ""
+                for (j=i+1; j<=NF; j++) {
+                    if ($j == "email:") break
+                    if (dest != "") dest = dest " "
+                    dest = dest $j
+                }
+                break
+            }
+        }
+        if (dest != "") {
+            gsub(/^[a-z]*:/, "", dest)
+            dest_grouped = group_domain(dest)
+            key = user "|" dest_grouped
+            if (!seen[key]) {
+                printf "%-20s | %-45s | %s\n", user, dest_grouped, timestamp
+                seen[key] = 1
+                fflush()
+            }
+        }
+    }'
+}
+
+# ==========================================
+# MODE DATABASE LOOKUP (auto-learning + anti-looping global)
+# ==========================================
+monitor_database() {
+    echo "============================================================="
+    echo "   Mode Database Lookup (Auto-learning, Anti-Looping)"
+    echo "============================================================="
+    printf "%-20s | %-45s | %s\n" "User" "Tujuan (grouped)" "Waktu"
+    echo "-------------------------------------------------------------"
+    echo "Database: $DB_FILE"
+    echo "Menunggu log baru... (Ctrl+C untuk berhenti)"
+    echo ""
+
+    tail -F "$LOG_FILE" 2>/dev/null | while IFS= read -r line; do
+        user=$(echo "$line" | awk '
+            /email:/ {
+                for (i=1; i<=NF; i++) {
+                    if ($i == "email:") {
+                        print $(i+1)
+                        exit
+                    }
+                }
+            }')
+        if [ -z "$user" ]; then continue; fi
+        
+        timestamp=$(echo "$line" | awk '{print $1, $2}')
+        
+        dest=$(echo "$line" | awk '
+            /accepted/ {
+                for (i=1; i<=NF; i++) {
+                    if ($i == "accepted") {
+                        dest=""
+                        for (j=i+1; j<=NF; j++) {
+                            if ($j == "email:") break
+                            if (dest != "") dest = dest " "
+                            dest = dest $j
+                        }
+                        print dest
+                        exit
+                    }
+                }
+            }')
+        if [ -z "$dest" ]; then continue; fi
+        
+        dest=$(echo "$dest" | sed -E 's/^[a-z]*://; s/:[0-9]+$//')
+        
+        final_dest=""
+        if echo "$dest" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+            final_dest=$(get_cached_or_lookup_grouped "$dest")
+        else
+            final_dest=$(echo "$dest" | awk "$AWK_GROUP_FUNCS"'
+                { print group_domain($0) }
+            ')
+        fi
+
+        # Anti-looping global per sesi
+        key="${user}|${final_dest}"
+        if [[ -z "${seen_global["$key"]}" ]]; then
+            printf "%-20s | %-45s | %s\n" "$user" "$final_dest" "$timestamp"
+            seen_global["$key"]=1
+        fi
+    done
+}
+
+# ==========================================
+# JALANKAN MENU
+# ==========================================
+show_menu

@@ -1,0 +1,83 @@
+#!/bin/bash
+
+NC='\033[0m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+WHITE='\033[0;37m'
+YELLOW='\033[0;33m'
+BOLD='\033[1m'
+
+# URL Raw Github Database Anda
+GITHUB_URL="https://raw.githubusercontent.com/hokagelegend9999/ijin/main/alpha"
+
+clear
+echo -e "${CYAN}=================================================${NC}"
+echo -e "${WHITE}${BOLD}       SINKRONISASI LISENSI SCRIPT GITHUB        ${NC}"
+echo -e "${CYAN}=================================================${NC}"
+echo -e "${YELLOW}Sedang mengecek database di GitHub...${NC}"
+
+IPVPS=$(curl -s ipv4.icanhazip.com)
+DATA_IP=$(curl -s "$GITHUB_URL" | grep -w "$IPVPS")
+
+if [[ -z "$DATA_IP" ]]; then
+    echo -e "${RED}❌ IP VPS ($IPVPS) tidak ditemukan di database Github!${NC}"
+    action="stop"
+    status_msg="${RED}TIDAK TERDAFTAR (UNREGISTERED)${NC}"
+    EXP_DATE="Unknown"
+else
+    EXP_DATE=$(echo "$DATA_IP" | awk '{print $3}')
+    exp_sec=$(date -d "$EXP_DATE" +%s)
+    now_sec=$(date -d "$(date +%Y-%m-%d)" +%s)
+    
+    if [[ $now_sec -gt $exp_sec ]]; then
+        status_msg="${RED}EXPIRED (Telah Habis)${NC}"
+        action="stop"
+    else
+        status_msg="${GREEN}ACTIVE (Aktif)${NC}"
+        action="start"
+    fi
+fi
+
+echo -e "Status Lisensi : $status_msg"
+echo -e "Tanggal Expire : ${WHITE}$EXP_DATE${NC}"
+echo -e "${CYAN}=================================================${NC}"
+echo -e "${YELLOW}Mengeksekusi layanan (Services)...${NC}"
+
+SERVICES=(
+    "xray" 
+    "dropbear" 
+    "haproxy" 
+    "nginx" 
+    "openvpn" 
+    "ws" 
+    "ws-epro" 
+    "udp-custom" 
+    "udp-mini-1" 
+    "udp-mini-2" 
+    "udp-mini-3"
+)
+
+for svc in "${SERVICES[@]}"; do
+    if systemctl list-unit-files | grep -q "${svc}.service" 2>/dev/null || systemctl list-units --all | grep -q "${svc}.service" 2>/dev/null; then
+        if [[ "$action" == "stop" ]]; then
+            systemctl stop "$svc"
+            echo -e " ├─ 🔴 Menonaktifkan ${svc}..."
+        else
+            systemctl start "$svc"
+            systemctl restart "$svc"
+            echo -e " ├─ 🟢 Mengaktifkan ${svc}..."
+        fi
+    fi
+done
+
+echo -e "${CYAN}=================================================${NC}"
+if [[ "$action" == "stop" ]]; then
+    echo -e "${RED}⚠️ SCRIPT TERKUNCI!${NC}"
+    echo -e "${WHITE}Masa aktif telah habis. Semua layanan klien dimatikan.${NC}"
+else
+    echo -e "${GREEN}✅ SCRIPT AKTIF!${NC}"
+    echo -e "${WHITE}Semua layanan tunneling telah dinyalakan kembali.${NC}"
+fi
+echo -e "${CYAN}=================================================${NC}"
+echo ""

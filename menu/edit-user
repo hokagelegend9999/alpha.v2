@@ -1,0 +1,181 @@
+#!/bin/bash
+# ==========================================
+#  EDIT USER SSH DATABASE & SYSTEM (SYNC DATABASE)
+# ==========================================
+
+NC='\033[0m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+CYAN='\033[0;36m'
+WHITE='\033[0;37m'
+BOLD='\033[1m'
+BORDER="${CYAN}"
+
+DB_FILE="/etc/ssh/.ssh.db"
+
+clear
+echo -e "${CYAN}=================================================${NC}"
+echo -e "${WHITE}${BOLD}               EDIT DATA USER SSH                ${NC}"
+echo -e "${CYAN}=================================================${NC}"
+echo -e ""
+
+echo -e " Daftar Keseluruhan User SSH:"
+echo -e "${BORDER} ─────────────────────────────────────────────────${NC}"
+echo -e " No  |  Username         |  Limit IP  |  Quota"
+echo -e "${BORDER} ─────────────────────────────────────────────────${NC}"
+
+user_list=()
+i=1
+
+# Membaca semua user asli dari VPS
+while IFS=: read -r username _ uid _ _ _ shell; do
+    if [[ "$uid" -ge 1000 && "$username" != "nobody" ]]; then
+        user_list+=("$username")
+        
+        # --- TARIK DATA SEPERTI DI SKRIP MONITOR ---
+        DB_DATA=$(awk -v usr="$username" '$1 == "#ssh#" && $2 == usr {print $0}' "$DB_FILE" 2>/dev/null | tail -n 1)
+        DB_DATA=$(echo "$DB_DATA" | tr -d '\r') # Bersihkan karakter nyangkut
+        
+        quota=$(echo "$DB_DATA" | awk '{print $4}')
+        limit=$(echo "$DB_DATA" | awk '{print $5}')
+        
+        # Default sesuai dengan skrip monitor Anda
+        [[ -z "$limit" ]] && limit="2"
+        [[ -z "$quota" ]] && quota="0"
+        
+        # Format tampilan
+        [[ "$quota" -eq 0 ]] && q_gb_str="Unlimited" || q_gb_str="${quota} GB"
+        [[ "$limit" -eq 0 ]] && lim_str="Unlimited" || lim_str="$limit Dev"
+        
+        printf " %-3s | %-17s | %-10s | %s\n" "$i" "${username:0:17}" "$lim_str" "$q_gb_str"
+        i=$((i+1))
+    fi
+done < /etc/passwd
+
+if [[ ${#user_list[@]} -eq 0 ]]; then
+    echo -e "${RED} Tidak ada user SSH di sistem!${NC}"
+    echo -e ""
+    read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali..."
+    m-sshws
+    exit 1
+fi
+
+echo -e "${BORDER} ─────────────────────────────────────────────────${NC}"
+echo -e ""
+read -p " Pilih Nomor User yang ingin diedit (x untuk batal): " selection
+
+if [[ "$selection" == "x" || "$selection" == "X" ]]; then
+    m-sshws
+    exit 0
+fi
+
+if ! [[ "$selection" =~ ^[0-9]+$ ]] || [[ "$selection" -lt 1 ]] || [[ "$selection" -gt ${#user_list[@]} ]]; then
+    echo -e "${RED} Pilihan tidak valid!${NC}"
+    sleep 1
+    edit-user
+    exit 1
+fi
+
+Login="${user_list[$((selection-1))]}"
+
+# --- AMBIL DATA SPESIFIK UNTUK DI-EDIT ---
+OLD_DATA=$(awk -v usr="$Login" '$1 == "#ssh#" && $2 == usr {print $0}' "$DB_FILE" 2>/dev/null | tail -n 1)
+OLD_DATA=$(echo "$OLD_DATA" | tr -d '\r')
+
+if [[ -n "$OLD_DATA" ]]; then
+    OLD_PASS=$(echo "$OLD_DATA" | awk '{print $3}')
+    OLD_QUOTA=$(echo "$OLD_DATA" | awk '{print $4}')
+    OLD_IP=$(echo "$OLD_DATA" | awk '{print $5}')
+    OLD_EXP1=$(echo "$OLD_DATA" | awk '{print $6}')
+    OLD_EXP2=$(echo "$OLD_DATA" | awk '{print $7}')
+    OLD_EXP3=$(echo "$OLD_DATA" | awk '{print $8}')
+else
+    OLD_PASS="???"
+    OLD_QUOTA="0"
+    OLD_IP="2"
+    exp_str=$(chage -l "$Login" 2>/dev/null | grep "Account expires" | cut -d: -f2 | sed 's/^[ \t]*//')
+    if [[ -z "$exp_str" || "$exp_str" == "never" ]]; then
+        OLD_EXP1="Unknown"; OLD_EXP2=""; OLD_EXP3=""
+    else
+        OLD_EXP1=$(date -d "$exp_str" +"%d")
+        OLD_EXP2=$(date -d "$exp_str" +"%b,")
+        OLD_EXP3=$(date -d "$exp_str" +"%Y")
+    fi
+fi
+
+# Pastikan tidak kosong (fallback ke default monitor)
+[[ -z "$OLD_QUOTA" ]] && OLD_QUOTA="0"
+[[ -z "$OLD_IP" ]] && OLD_IP="2"
+
+clear
+echo -e "${CYAN}=================================================${NC}"
+echo -e " Mengedit Akun: ${GREEN}${BOLD}$Login${NC}"
+echo -e "${CYAN}=================================================${NC}"
+echo -e " Password Lama : ${WHITE}$OLD_PASS${NC}"
+echo -e " Limit IP Lama : ${WHITE}$OLD_IP Perangkat${NC}"
+echo -e " Kuota Lama    : ${WHITE}$OLD_QUOTA GB${NC}"
+echo -e "${CYAN}=================================================${NC}"
+echo -e " ${WHITE}Petunjuk: Kosongkan lalu Enter jika tidak ingin mengubah data.${NC}"
+echo -e ""
+
+read -p " Password Baru        : " NEW_PASS
+read -p " Limit IP Baru        : " NEW_IP
+read -p " Limit Kuota Baru (GB): " NEW_QUOTA
+
+# Fallback ke data lama jika input kosong (Enter ditekan)
+NEW_PASS=${NEW_PASS:-$OLD_PASS}
+NEW_IP=${NEW_IP:-$OLD_IP}
+NEW_QUOTA=${NEW_QUOTA:-$OLD_QUOTA}
+
+echo -e ""
+echo -e "${ORANGE} Memproses pembaruan data...${NC}"
+
+has_changed=0
+
+# 1. Update Password
+if [[ "$NEW_PASS" != "$OLD_PASS" && "$NEW_PASS" != "???" ]]; then
+    echo -e "$NEW_PASS\n$NEW_PASS" | passwd "$Login" &> /dev/null
+    echo -e " ├─ 🟢 Password berhasil diubah."
+    has_changed=1
+fi
+
+# 2. Update IP (Sistem)
+if [[ "$NEW_IP" != "$OLD_IP" ]]; then
+    mkdir -p /etc/kyt/limit/ssh/ip
+    if [[ "$NEW_IP" -eq 0 ]]; then
+        rm -f "/etc/kyt/limit/ssh/ip/$Login"
+    else
+        echo "$NEW_IP" > "/etc/kyt/limit/ssh/ip/$Login"
+    fi
+    echo -e " ├─ 🟢 Limit IP berhasil diubah menjadi $NEW_IP."
+    has_changed=1
+fi
+
+# 3. Update Quota (Sistem: Ubah ke Bytes saat disimpan)
+if [[ "$NEW_QUOTA" != "$OLD_QUOTA" ]]; then
+    mkdir -p /etc/ssh
+    if [[ "$NEW_QUOTA" -eq 0 ]]; then
+        echo "0" > "/etc/ssh/$Login"
+    else
+        bytes=$((NEW_QUOTA * 1073741824))
+        echo "$bytes" > "/etc/ssh/$Login"
+    fi
+    echo -e " ├─ 🟢 Limit Kuota berhasil diubah menjadi $NEW_QUOTA GB."
+    has_changed=1
+fi
+
+# 4. Update Database (.ssh.db tetap menyimpan format GB)
+if [[ $has_changed -eq 1 ]]; then
+    sed -i "/^#ssh# ${Login} /d" "$DB_FILE"
+    echo "#ssh# ${Login} ${NEW_PASS} ${NEW_QUOTA} ${NEW_IP} ${OLD_EXP1} ${OLD_EXP2} ${OLD_EXP3}" >> "$DB_FILE"
+    echo -e " ╰─ 🟢 Database SSH diperbarui."
+else
+    echo -e " ╰─ 🟡 Tidak ada data yang diubah."
+fi
+
+echo -e "${CYAN}=================================================${NC}"
+echo -e "${GREEN} SUKSES! Proses data '$Login' selesai.${NC}"
+echo -e ""
+read -n 1 -s -r -p " Tekan tombol apa saja untuk kembali ke menu..."
+m-sshws

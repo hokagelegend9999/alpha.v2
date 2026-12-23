@@ -1,0 +1,316 @@
+#!/bin/bash
+clear
+
+# --- Definisi Warna (Sesuai Tema Solid Line) ---
+NC='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+YELLOW='\033[1;33m'
+WHITE='\033[1;37m'
+PURPLE='\033[1;95m'
+
+# --- Fungsi Cetak Garis Kuning Solid ---
+print_yellow() {
+    echo -e "${YELLOW}$1${NC}"
+}
+
+# --- Ambil Nama Admin ---
+if [[ -e /etc/xray/username ]]; then
+    nama=$(cat /etc/xray/username)
+else
+    nama="Admin"
+fi
+
+# --- LOGIKA PENGHITUNGAN USER ---
+vla=$(grep -E "^#& " "/etc/xray/config.json" 2>/dev/null | cut -d ' ' -f 2 | sort | uniq | grep -v "^$" | wc -l)
+vma=$(grep -E "^### " "/etc/xray/config.json" 2>/dev/null | cut -d ' ' -f 2 | sort | uniq | grep -v "^$" | wc -l)
+trb=$(grep -E "^#! " "/etc/xray/config.json" 2>/dev/null | cut -d ' ' -f 2 | sort | uniq | grep -v "^$" | wc -l)
+ssh1="$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)"
+
+# --- VARIABEL GLOBAL UNTUK ARRAY USER ---
+declare -g -a ARR_TROJAN
+
+function xdxl_Banner() {
+    clear
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "                 ${PURPLE}DETAIL AKUN TROJAN${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e " ${WHITE}SSH: ${GREEN}$ssh1 ${WHITE}| ${YELLOW}VMESS: ${GREEN}$vma ${WHITE}| ${CYAN}VLESS: ${GREEN}$vla ${WHITE}| ${RED}TROJAN: ${GREEN}$trb ${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+}
+
+function Daftar_Member_Trojan() {
+    echo -e ""
+    echo -e "  ${WHITE}Daftar Klien Trojan Aktif:${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    printf "  ${CYAN}%-3s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} ${GREEN}%-10s${NC}\n" "NO" "USERNAME" "EXPIRED" "SISA WAKTU"
+    print_yellow "──────────────────────────────────────────────────"
+    
+    if [[ ! -f "/etc/xray/config.json" ]]; then
+        echo -e "  ${RED}File /etc/xray/config.json tidak ditemukan!${NC}"
+        echo ""
+        read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali..."
+        m-trojan
+        exit 0
+    fi
+
+    data_user=$(grep -E "^#! " "/etc/xray/config.json" | cut -d ' ' -f 2-3 | sort | uniq)
+
+    if [[ -z "$data_user" ]]; then
+        echo -e "  ${RED}DATA USER TROJAN KOSONG!${NC}"
+    else
+        i=1
+        while read -r line; do
+            u=$(echo "$line" | awk '{print $1}')
+            e=$(echo "$line" | awk '{print $2}')
+
+            exp_s=$(date -d "$e" +%s 2>/dev/null)
+            now_s=$(date -d "$(date +%Y-%m-%d)" +%s)
+            
+            if [[ -n "$exp_s" ]]; then
+                sisa_detik=$((exp_s - now_s))
+                sisa_hari=$((sisa_detik / 86400))
+                
+                if [ "$sisa_hari" -lt "0" ]; then
+                    tampil_sisa="${RED}Expired${NC}"
+                elif [ "$sisa_hari" -eq "0" ]; then
+                    tampil_sisa="${YELLOW}Hari Ini${NC}"
+                else
+                    tampil_sisa="${GREEN}${sisa_hari} Hari${NC}"
+                fi
+            else
+                tampil_sisa="???"
+            fi
+
+            ARR_TROJAN[$i]="$u"
+
+            printf "  ${CYAN}%-3s${NC} ${WHITE}%-15s${NC} ${YELLOW}%-12s${NC} %b\n" "$i)" "${u:0:15}" "$e" "$tampil_sisa"
+            ((i++))
+        done <<< "$data_user"
+    fi
+    print_yellow "──────────────────────────────────────────────────"
+    echo ""
+}
+
+function Cek_Config_Trojan() {
+    echo -e "  ${RED}*Ketik x atau kosongkan (ENTER) untuk kembali.${NC}"
+    echo -e ""
+    read -rp "  Input Nomor atau Username : " input_str
+    
+    # Pembersih spasi pada input
+    input_str=$(echo "$input_str" | tr -d ' ')
+    
+    # Kembali ke menu jika input kosong atau "x"
+    if [[ -z "$input_str" || "${input_str,,}" == "x" ]]; then
+        m-trojan
+        exit 0
+    fi
+
+    # Logika Cek Input: Angka atau Huruf
+    if [[ "$input_str" =~ ^[0-9]+$ ]] && [[ -n "${ARR_TROJAN[$input_str]}" ]]; then
+        user="${ARR_TROJAN[$input_str]}"
+    else
+        user="$input_str"
+    fi
+
+    if ! grep -q "^#! $user" "/etc/xray/config.json"; then
+         echo -e "\n  ${RED}User '$user' tidak ditemukan di daftar Trojan!${NC}"
+         sleep 2
+         m-trojan
+         exit 0
+    fi
+
+    CITY=$(cat /etc/xray/city 2>/dev/null)
+    ISP=$(cat /etc/xray/isp 2>/dev/null)
+    domain=$(cat /etc/xray/domain 2>/dev/null)
+
+    # 1. CEK QUOTA (Hanya mengambil Angka Murni)
+    Quota="Unlimited"
+    if [[ -f "/etc/trojan/$user" ]]; then
+        cek_q=$(cat "/etc/trojan/$user" | tr -dc '0-9')
+        if [[ -n "$cek_q" && "$cek_q" -gt 0 ]]; then
+            Quota=$((cek_q / 1024 / 1024 / 1024))
+        fi
+    fi
+    if [[ "$Quota" == "Unlimited" || "$Quota" == "0" ]]; then
+        db_q=$(grep -w "^### $user" "/etc/trojan/.trojan.db" 2>/dev/null | awk '{print $5}' | tr -dc '0-9')
+        if [[ -n "$db_q" && "$db_q" != "0" ]]; then
+            Quota="$db_q"
+        fi
+    fi
+
+    # Format Tampilan Quota
+    if [[ "$Quota" == "Unlimited" || "$Quota" == "0" ]]; then
+        disp_q="Unlimited"
+    else
+        disp_q="${Quota} GB"
+    fi
+
+    # 2. CEK IP LIMIT (Hanya mengambil Angka Murni)
+    iplimit="Unlimited"
+    if [[ -f "/etc/kyt/limit/trojan/ip/$user" ]]; then
+        cek_ip=$(cat "/etc/kyt/limit/trojan/ip/$user" | tr -dc '0-9')
+        if [[ -n "$cek_ip" && "$cek_ip" != "0" ]]; then
+            iplimit="$cek_ip"
+        fi
+    fi
+    if [[ "$iplimit" == "Unlimited" || "$iplimit" == "0" ]]; then
+        db_ip=$(grep -w "^### $user" "/etc/trojan/.trojan.db" 2>/dev/null | awk '{print $6}' | tr -dc '0-9')
+        if [[ -n "$db_ip" && "$db_ip" != "0" ]]; then
+            iplimit="$db_ip"
+        fi
+    fi
+
+    # Format Tampilan Limit IP
+    if [[ "$iplimit" == "Unlimited" || "$iplimit" == "0" ]]; then
+        disp_ip="Unlimited"
+    else
+        disp_ip="${iplimit} Device"
+    fi
+
+    # 3. AMBIL UUID
+    uuid=$(grep -w "$user" -A 1 /etc/xray/config.json | grep "password" | cut -d '"' -f 4 | head -n 1)
+    if [[ -z "$uuid" ]]; then
+        uuid=$(grep -E "^},{" "/etc/xray/config.json" | grep -i '"'"${user}"'"' | cut -d " " -f 2 | cut -d '"' -f 2 | head -n 1)
+    fi
+
+    # 4. AMBIL SISA HARI
+    exp=$(grep -E "^#! " "/etc/xray/config.json" | grep -w "$user" | cut -d ' ' -f 3 | head -n 1 | tr -d '\r\n\t ')
+    if [[ -z "$exp" ]]; then
+        exp=$(grep -w "^### $user" "/etc/trojan/.trojan.db" 2>/dev/null | awk '{print $3}' | tr -d '\r\n\t ')
+    fi
+
+    exp_s=$(date -d "$exp" +%s 2>/dev/null)
+    now_s=$(date -d "$(date +%Y-%m-%d)" +%s 2>/dev/null)
+    
+    if [[ -n "$exp_s" && -n "$now_s" ]]; then
+        sisa_hari=$(( (exp_s - now_s) / 86400 ))
+        if [[ "$sisa_hari" -lt "0" ]]; then
+            status_exp="${RED}Expired${NC}"
+        else
+            status_exp="${GREEN}$sisa_hari Hari Lagi${NC}"
+        fi
+    else
+        status_exp="${RED}Error Kalkulasi Tanggal${NC}"
+    fi
+
+    # --- GENERATE LINK TROJAN ---
+    trojanlink1="trojan://${uuid}@${domain}:443?path=%2Ftrojan-ws&security=tls&host=${domain}&type=ws&sni=${domain}#${user}"
+    trojanlink2="trojan://${uuid}@${domain}:443?mode=gun&security=tls&type=grpc&serviceName=trojan-grpc&sni=${domain}#${user}"
+    trojanlink3="trojan://${uuid}@${domain}:443?path=%2Ftrojan-up&security=tls&host=${domain}&type=httpupgrade&sni=${domain}#${user}"
+    trojanlink4="trojan://${uuid}@${domain}:443?mode=auto&security=tls&host=${domain}&type=xhttp&path=%2Ftrojan-xhttp&sni=${domain}#${user}"
+
+    # --- GENERATE FILE TXT (OPENCLASH YAML FORMAT) ---
+    mkdir -p /var/www/html
+    cat > /var/www/html/trojan-$user.txt <<-END
+◇━━━━━━━━━━━━━━━━━◇
+   Format For Clash
+◇━━━━━━━━━━━━━━━━━◇
+
+# Format Trojan GO/WS
+- name: Trojan-$user-GO/WS
+  server: ${domain}
+  port: 443
+  type: trojan
+  password: ${uuid}
+  network: ws
+  sni: ${domain}
+  skip-cert-verify: true
+  udp: true
+  ws-opts:
+    path: /trojan-ws
+    headers:
+        Host: ${domain}
+
+# Format Trojan gRPC
+- name: Trojan-$user-gRPC
+  type: trojan
+  server: ${domain}
+  port: 443
+  password: ${uuid}
+  udp: true
+  sni: ${domain}
+  skip-cert-verify: true
+  network: grpc
+  grpc-opts:
+    grpc-service-name: trojan-grpc
+
+# Format Trojan HTTPUpgrade
+- name: Trojan-$user-HTTPUpgrade
+  type: trojan
+  server: ${domain}
+  port: 443
+  password: ${uuid}
+  udp: true
+  sni: ${domain}
+  skip-cert-verify: true
+  network: httpupgrade
+  httpupgrade-opts:
+    path: /trojan-up
+    headers:
+        Host: ${domain}
+
+# Format Trojan XHTTP
+- name: Trojan-$user-XHTTP
+  type: trojan
+  server: ${domain}
+  port: 443
+  password: ${uuid}
+  udp: true
+  sni: ${domain}
+  skip-cert-verify: true
+  network: xhttp
+  xhttp-opts:
+    path: /trojan-xhttp
+    headers:
+        Host: ${domain}
+END
+    chmod 644 /var/www/html/trojan-$user.txt
+}
+
+function Details_Account_And_Link() {
+    clear
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "             ${PURPLE}TROJAN ACCOUNT DETAILS${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo -e "  ${CYAN}Remarks${NC}        : ${WHITE}${user}${NC}"
+    echo -e "  ${CYAN}Domain${NC}         : ${WHITE}${domain}${NC}"
+    echo -e "  ${CYAN}User Quota${NC}     : ${WHITE}${disp_q}${NC}"
+    echo -e "  ${CYAN}Limit Ip${NC}       : ${WHITE}${disp_ip}${NC}"
+    echo -e "  ${CYAN}Port TLS${NC}       : ${WHITE}443${NC}"
+    echo -e "  ${CYAN}Password${NC}       : ${WHITE}${uuid}${NC}"
+    echo -e "  ${CYAN}Locations${NC}      : ${WHITE}$CITY${NC}"
+    echo -e "  ${CYAN}ISP${NC}            : ${WHITE}$ISP${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${CYAN}Path WS${NC}        : ${WHITE}/trojan-ws${NC}"
+    echo -e "  ${CYAN}Path UPG${NC}       : ${WHITE}/trojan-up${NC}"
+    echo -e "  ${CYAN}Path XHTTP${NC}     : ${WHITE}/trojan-xhttp${NC}"
+    echo -e "  ${CYAN}ServiceName${NC}    : ${WHITE}trojan-grpc${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${WHITE}Link WS TLS :${NC} \n  ${GREEN}${trojanlink1}${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${WHITE}Link GRPC   :${NC} \n  ${GREEN}${trojanlink2}${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${WHITE}Link UPGRADE:${NC} \n  ${GREEN}${trojanlink3}${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${WHITE}Link XHTTP  :${NC} \n  ${GREEN}${trojanlink4}${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${WHITE}OpenClash   :${NC} \n  ${GREEN}https://${domain}:81/trojan-$user.txt${NC}"
+    print_yellow "──────────────────────────────────────────────────"
+    echo -e "  ${CYAN}Expired Date${NC}   : ${WHITE}$exp${NC}"
+    echo -e "  ${CYAN}Sisa Aktif${NC}     : ${WHITE}$status_exp${NC}"
+    print_yellow "══════════════════════════════════════════════════"
+    echo ""
+    echo -e "  ${PURPLE}Terimakasih Telah Menggunakan Script Credit${NC}"
+    echo -e "  ${PURPLE}$nama${NC}"
+    echo ""
+    read -n 1 -s -r -p "  Tekan tombol apa saja untuk kembali ke Menu..."
+    m-trojan
+}
+
+# --- EKSEKUSI ---
+xdxl_Banner
+Daftar_Member_Trojan
+Cek_Config_Trojan
+Details_Account_And_Link

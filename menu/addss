@@ -1,4 +1,10 @@
 #!/bin/bash
+NS=$(grep -m1 '^SLOWDNS_DOMAIN=' /root/slowdns/slowdns.env 2>/dev/null | cut -d'"' -f2)
+[[ -z "$NS" ]] && NS=$(cat /root/nsdomain 2>/dev/null)
+[[ -z "$NS" ]] && NS=$(cat /etc/xray/dns 2>/dev/null)
+PUB=$(cat /root/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/slowdns/server.pub 2>/dev/null)
+[[ -z "$PUB" ]] && PUB=$(cat /etc/dnstt/server.pub 2>/dev/null)
 Green="\e[92;1m"
 RED="\033[31m"
 YELLOW="\033[33m"
@@ -59,7 +65,7 @@ checking_sc() {
     echo -e "     \033[0;33mBuy access permissions for scripts${NC}"
     echo -e "             \033[0;33mContact Admin :${NC}"
     echo -e "      ${GREEN}TELEGRAM${NC} https://t.me/hokagelegend1"
-    echo -e "      ${GREEN}TELEGRAM${NC} WHATSAPP: 087726917005"
+	echo -e "      ${GREEN}WHATS APP ${NC} 087726917005"
     echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
     exit 0
   fi
@@ -383,6 +389,8 @@ echo -e "Cipers      : aes-128-gcm" | tee -a /etc/user-create/user.log
 echo -e "Network     : ws/grpc" | tee -a /etc/user-create/user.log
 echo -e "Path        : /ss-ws" | tee -a /etc/user-create/user.log
 echo -e "ServiceName : ss-grpc" | tee -a /etc/user-create/user.log
+echo -e "NS Domain   : ${NS}" | tee -a /etc/user-create/user.log
+echo -e "Public Key  : ${PUB}" | tee -a /etc/user-create/user.log
 echo -e "\033[1;93m◇━━━━━━━━━━━━━━━━━◇\033[0m" | tee -a /etc/user-create/user.log
 echo -e "Link WS TLS : ${sslinkws}" | tee -a /etc/user-create/user.log
 echo -e "\033[1;93m◇━━━━━━━━━━━━━━━━━◇\033[0m" | tee -a /etc/user-create/user.log

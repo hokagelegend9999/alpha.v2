@@ -1,0 +1,14 @@
+#!/bin/bash
+BULAN_LALU=$(date -d "yesterday" +"%Y-%m")
+mkdir -p /etc/limit/vmess/arsip/${BULAN_LALU}
+
+for file in /etc/limit/vmess/*; do
+    if [[ -f "$file" ]]; then
+        user=$(basename "$file")
+        # Salin ke folder arsip
+        cp "$file" "/etc/limit/vmess/arsip/${BULAN_LALU}/${user}"
+        # Reset kuota bulan ini ke 0
+        echo "0" > "$file"
+    fi
+done
+systemctl restart xray
